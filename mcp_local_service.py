@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.request import ProxyHandler, Request, build_opener
+from http.client import HTTPConnection, HTTPException
 
 PROTOCOL = "2025-03-26"
 
@@ -106,18 +106,21 @@ def command(app, port, args, handler):
     action = options.action
     try:
         if action == "_run":
+            if os.name != "nt":
+                os.setsid()
             serve(options.host, port, handler)
             return 0
         base = f"http://127.0.0.1:{port}"
-        opener = build_opener(ProxyHandler({}))
-
         def request(route, method="GET"):
-            req = Request(base + "/service/" + route, method=method)
+            connection = HTTPConnection("127.0.0.1", port, timeout=0.4)
             try:
-                with opener.open(req, timeout=0.4) as response:
+                connection.request(method, "/service/" + route)
+                with connection.getresponse() as response:
                     return response.status in (200, 202)
-            except OSError:
+            except (OSError, HTTPException):
                 return False
+            finally:
+                connection.close()
 
         running = request("status")
         if action in {"stop", "restart"} and running:
@@ -137,7 +140,7 @@ def command(app, port, args, handler):
         if not running and action in {"start", "restart"}:
             argv = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(sys.argv[0])]
             opts = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS}
-                    if os.name == "nt" else {"start_new_session": True})
+                    if os.name == "nt" else {"close_fds": False})
             child = subprocess.Popen([*argv, "service", "_run", "--host", options.host, "--port", str(port)], stdin=subprocess.DEVNULL,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                      env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}, **opts)
