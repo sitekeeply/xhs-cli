@@ -7,12 +7,18 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from socketserver import TCPServer
 from http.client import HTTPConnection, HTTPException
 
 PROTOCOL = "2025-03-26"
 
 def serve(host, port, handler):
     class LocalServer(HTTPServer):
+        def server_bind(self):
+            # HTTPServer normally reverse-resolves the host; MCP needs no DNS at startup.
+            TCPServer.server_bind(self)
+            self.server_name, self.server_port = self.server_address[:2]
+
         def get_request(self):
             sock, peer = super().get_request()
             sock.settimeout(5)
