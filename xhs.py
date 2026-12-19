@@ -4,10 +4,10 @@ import argparse, asyncio, json, os, sys
 from pathlib import Path
 from urllib.parse import urlparse
 
-BASE = Path(__file__).parent
+BASE = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).parent
 PROFILE = Path(os.environ.get("XHS_PROFILE", Path.home() / ".xhs-cli" / "profile"))  # 登录态，勿外传
 PROFILE.mkdir(parents=True, exist_ok=True)
-QR_PNG = BASE / "login-qr.png"
+QR_PNG = PROFILE.parent / "login-qr.png"
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
@@ -262,6 +262,8 @@ async def cmd_read(args):
 
 def main():
     ap = argparse.ArgumentParser(prog="xhs", description="小红书只读 CLI（搜索/查看，无发布）")
+    version_file = Path(__file__).with_name("VERSION")
+    ap.add_argument("--version", action="version", version="xhs-cli " + version_file.read_text(encoding="ascii").strip())
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("login", help="扫码登录（二维码存 login-qr.png）")
     sub.add_parser("whoami", help="检查登录状态")

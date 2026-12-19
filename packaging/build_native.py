@@ -1,0 +1,49 @@
+from pathlib import Path
+import argparse, os, shutil, subprocess, sys, tempfile
+
+root=Path(__file__).resolve().parents[1]
+dist=root/'dist'
+ver=(root/'VERSION').read_text().strip()
+ap=argparse.ArgumentParser();ap.add_argument('--target',required=True)
+target=ap.parse_args().target
+system=target.split('-')[0]
+ext='.exe' if system=='windows' else ''
+entries={'xhs-cli':'xhs.py','xhs-mcp':'mcp_server.py'}
+if system=='windows': entries['xhs-cli-gui']='xhs_gui.py'
+dist.mkdir(exist_ok=True)
+with tempfile.TemporaryDirectory(prefix='xhs-cli-build-') as work:
+    work=Path(work)
+    stage=work/f'xhs-cli-v{ver}-{target}'
+    stage.mkdir()
+    env=dict(os.environ,PLAYWRIGHT_BROWSERS_PATH=str(work/'browser'),XHS_PROFILE=str(work/'empty-profile'))
+    subprocess.run([sys.executable,'-m','playwright','install','--only-shell','chromium'],env=env,check=True)
+    shutil.copytree(next((work/'browser').glob('chromium_headless_shell-*')),stage/'chromium',symlinks=system!='windows')
+    icon=root/'packaging/xhs-cli.ico'
+    for name,src in entries.items():
+        flags=['--noconsole','--icon',str(icon)] if name.endswith('-gui') else []
+        subprocess.run([sys.executable,'-m','PyInstaller','--onefile','--noconfirm','--name',name,'--distpath',str(stage),'--workpath',str(work/name),'--specpath',str(work),'--collect-all','playwright','--add-data',str(root/'VERSION')+':.',*flags,str(root/src)],check=True)
+    exe=stage/('xhs-cli'+ext)
+    subprocess.run([exe,'--help'],env=env,check=True,timeout=60)
+    subprocess.run([exe,'--version'],env=env,check=True,timeout=60)
+    response=subprocess.check_output([stage/('xhs-mcp'+ext)],input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',env=env,text=True,timeout=60)
+    assert 'xhs_search' in response and 'xhs_read' in response
+    shutil.copy2(root/'README.md',stage/'README.md')
+    output=dist/stage.name
+    if system=='windows':
+        shutil.copy2(icon,stage/icon.name)
+        shutil.copy2(root/'packaging/install.ps1',stage/'install.ps1')
+        check=work/'installed'
+        subprocess.run(['pwsh','-NoProfile','-File',stage/'install.ps1','-Bin',check,'-NoPath','-NoShortcut'],check=True)
+        subprocess.run([check/'xhs-cli.exe','--version'],env=env,check=True)
+        shutil.make_archive(str(output),'zip',stage.parent,stage.name)
+    else:
+        subprocess.run(['tar','-czf',str(output)+'.tar.gz','-C',work,stage.name],check=True)
+    if system=='linux':
+        pkg=work/'deb'
+        (pkg/'DEBIAN').mkdir(parents=True)
+        (pkg/'opt').mkdir()
+        shutil.copytree(stage,pkg/'opt/xhs-cli',symlinks=True)
+        bin=pkg/'usr/bin';bin.mkdir(parents=True)
+        for name in entries:(bin/name).symlink_to('/opt/xhs-cli/'+name)
+        (pkg/'DEBIAN/control').write_text(f'Package: xhs-cli\nVersion: {ver}\nArchitecture: amd64\nDepends: libc6, libnss3, libatk1.0-0, libatk-bridge2.0-0, libx11-6, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxrandr2, libgbm1, libpango-1.0-0, libcairo2, libasound2\nMaintainer: sitekeeply\nDescription: Read-only Xiaohongshu CLI\n')
+        subprocess.run(['dpkg-deb','--build','--root-owner-group',pkg,dist/f'xhs-cli_{ver}_amd64.deb'],check=True)

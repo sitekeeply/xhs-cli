@@ -1,34 +1,29 @@
-# xhs-cli Windows installer (PowerShell, run as Administrator for service)
-$ErrorActionPreference = "Stop"
-$Src = Split-Path -Parent $MyInvocation.MyCommand.Path
-# MSI 装到 Program Files (x86)，以脚本所在目录为准，避免路径对不上
-$Prefix = if (Test-Path "$Src\xhs.py") { $Src } else { "$env:ProgramFiles\xhs-cli" }
-Start-Transcript -Path "$Prefix\install.log" -Append | Out-Null
-New-Item -ItemType Directory -Force -Path $Prefix | Out-Null
-Copy-Item "$Src\xhs.py","$Src\mcp_server.py","$Src\xhs_gui.py","$Src\requirements.txt" $Prefix -Force
-if (-not (Test-Path "$Prefix\.venv\Scripts\python.exe")) {
-  # SYSTEM 账号 PATH 里可能没有 python，逐个找
-  $Python = $null
-  foreach ($Cand in @("py", "python", "python3")) {
-    $Found = Get-Command $Cand -ErrorAction SilentlyContinue
-    if ($Found -and $Found.Source -notlike "*WindowsApps*") { $Python = $Found.Source; break }
-  }
-  if (-not $Python) {
-    $Python = Get-ChildItem "C:\Program Files\Python3*\python.exe","C:\Users\*\AppData\Local\Programs\Python\Python3*\python.exe" -ErrorAction SilentlyContinue |
-      Select-Object -First 1 -ExpandProperty FullName
-  }
-  if (-not $Python) { throw "未找到 Python，请先安装 Python 3.10+ 并勾选 Add to PATH" }
-  Write-Host "Using Python: $Python"
-  & $Python -m venv "$Prefix\.venv"
+[CmdletBinding()]
+param([string]$Bin=(Join-Path $env:LOCALAPPDATA 'Programs\xhs-cli'),[switch]$NoPath,[switch]$NoShortcut)
+$ErrorActionPreference='Stop'
+$names=@('xhs-cli.exe','xhs-mcp.exe','xhs-cli-gui.exe','xhs-cli.ico')
+foreach($name in $names){ if(!(Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf)){throw "Extract the entire ZIP: missing $name"} }
+New-Item -ItemType Directory -Path $Bin -Force | Out-Null
+$Bin=(Resolve-Path -LiteralPath $Bin).Path
+if ($Bin -ne $PSScriptRoot){
+ foreach($name in $names){ Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $Bin -Force }
+ $chrome=Join-Path $PSScriptRoot 'chromium'
+ if(Test-Path -LiteralPath $chrome){Copy-Item -LiteralPath $chrome -Destination $Bin -Recurse -Force}
 }
-& "$Prefix\.venv\Scripts\pip.exe" install -q -r "$Prefix\requirements.txt"
-& "$Prefix\.venv\Scripts\playwright.exe" install --only-shell chromium
-# command shim + machine PATH (so any terminal finds xhs-cli)
-Set-Content "$Prefix\xhs-cli.cmd" "@echo off`r`n`"$Prefix\.venv\Scripts\python.exe`" `"$Prefix\xhs.py`" %*"
-Set-Content "$Prefix\xhs-cli-gui.cmd" "@echo off`r`nstart `"`" `"$Prefix\.venv\Scripts\pythonw.exe`" `"$Prefix\xhs_gui.py`""
-$MachinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
-if ($MachinePath -notlike "*$Prefix*") {
-  [Environment]::SetEnvironmentVariable("Path", "$MachinePath;$Prefix", "Machine")
+if(!$NoPath){
+ $current=[Environment]::GetEnvironmentVariable('PATH','User')
+ if(($current -split ';') -notcontains $Bin){
+  [Environment]::SetEnvironmentVariable('PATH',("$current;$Bin").TrimStart(';'),'User')
+ }
+ if(($env:PATH -split ';') -notcontains $Bin){$env:PATH="$env:PATH;$Bin"}
 }
-Write-Host "Installed. Open a NEW terminal, run: xhs-cli login  (GUI: xhs-cli-gui)"
-Write-Host "MCP (manual): $Prefix\.venv\Scripts\python.exe $Prefix\mcp_server.py --http 18060"
+if(!$NoShortcut){
+ $desk=[Environment]::GetFolderPath('DesktopDirectory')
+ if(-not (Test-Path -LiteralPath $desk -PathType Container)){throw 'Desktop folder is unavailable; use -NoShortcut to skip.'}
+ $link=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $desk 'xhs-cli.lnk'))
+ $link.TargetPath=Join-Path $Bin 'xhs-cli-gui.exe'
+ $link.WorkingDirectory=$Bin
+ $link.IconLocation=(Join-Path $Bin 'xhs-cli.ico')+',0'
+ $link.Save()
+}
+Write-Output "Installed in $Bin. Reopen Command Prompt or PowerShell, then run xhs-cli --help."

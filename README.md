@@ -6,45 +6,11 @@
 
 ## 安装
 
-从 [Releases](https://github.com/sitekeeply/xhs-cli/releases) 下载对应平台的包。
+Release 为私有，先用已有仓库权限的 GitHub 账号登录。下载后可按同一 Release 的 SHA256SUMS 校验。Agent 安装见 [SKILLS.md](SKILLS.md)。
 
-### Debian / Ubuntu（apt）
-```bash
-sudo apt install ./xhs-cli_0.2.0_all.deb
-```
-自动安装 `xhs-cli` 命令和 systemd MCP 服务（`xhs-mcp.service`，开机自启）。
-
-### Fedora / RHEL / CentOS（rpm）
-```bash
-sudo dnf install ./xhs-cli-0.2.0-1.noarch.rpm
-# 或 sudo rpm -ivh xhs-cli-0.2.0-1.noarch.rpm
-```
-
-### 其他 Linux
-```bash
-tar xzf xhs-cli-v0.2.0-linux.tar.gz
-cd xhs-cli-v0.2.0-linux && sudo bash install.sh
-```
-
-### macOS（Homebrew）
-```bash
-brew tap sitekeeply/tap
-brew install xhs-cli
-brew services start xhs-cli   # MCP 服务，可选
-```
-或手动：解压 `xhs-cli-v0.2.0-macos.tar.gz` 后 `bash install.sh`（装命令 + launchd 服务）。
-
-### Windows
-- **MSI**：双击 `xhs-cli-0.2.0.msi` 安装，装完在安装目录以管理员身份运行 `install.ps1` 建运行环境和命令。
-- **ZIP**：解压 `xhs-cli-v0.2.0-windows.zip`，管理员 PowerShell 运行 `install.ps1`。
-
-### 源码安装（任意平台，需 Python 3.10+）
-```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/playwright install --only-shell chromium
-.venv/bin/python xhs.py login
-```
+- **Windows**：下载并完整解压对应架构 ZIP；用 PowerShell 运行解压目录的 install.ps1，安装后重开 cmd 或 PowerShell，再运行 xhs-cli --version。桌面 xhs-cli 快捷方式打开管理 GUI。未签名程序可能显示 SmartScreen 提示。
+- **macOS · Homebrew**：使用有权限的 gh 克隆私有仓库后，进入目录运行 bash packaging/brew-install.sh 0.0.1。脚本下载对应架构的私有 Release 包、验 SHA-256，并使用本机 Homebrew tap 安装；不会创建公共 tap。
+- **Linux · Debian/Ubuntu**：下载 xhs-cli_0.0.1_amd64.deb，运行 sudo apt install ./xhs-cli_0.0.1_amd64.deb。示例版本需与实际附件一致。
 
 ## 使用
 
@@ -56,13 +22,9 @@ xhs-cli read <笔记id>          # 只给 id 即可（需先 search 到过，tok
 xhs-cli read "<完整链接>"      # 或给带 xsec_token 的完整链接
 ```
 
-## MCP 服务
+## MCP
 
-工具：`xhs_search` / `xhs_read` / `xhs_whoami`（只读）。
-
-- Linux（deb/rpm/install.sh）：systemd 服务 `xhs-mcp`，HTTP `http://<host>:18060/mcp`，POST JSON-RPC
-- macOS：`brew services start xhs-cli` 或 launchd `com.xhs-cli.mcp`
-- 手动：`python mcp_server.py --http 18060`（HTTP）或 `python mcp_server.py`（stdio）
+安装后可在 MCP 客户端中把命令设为 `xhs-mcp`，使用 stdio，不需要常驻服务。源码运行可用 `python mcp_server.py`。仅提供搜索、阅读和查看登录状态。
 
 ## 注意
 - 登录态目录里是 cookie，不要外传、不要提交 git。

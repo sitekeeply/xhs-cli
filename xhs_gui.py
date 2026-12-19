@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """xhs-cli Windows 窗口程序：服务启停、扫码登录、基本信息。"""
-import json, subprocess, sys, threading
+import os, json, subprocess, sys, threading
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-BASE = Path(__file__).parent
+BASE = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).parent
 PY = BASE / ".venv" / "Scripts" / "python.exe"
 if not PY.exists():
     PY = Path(sys.executable)
 CLI = BASE / "xhs.py"
-QR = BASE / "qr-element.png"
+QR = Path(os.environ.get("XHS_PROFILE", Path.home() / ".xhs-cli" / "profile")).parent / "login-qr.png"
 
 EXE = BASE / "xhs-cli.exe"
 def cli_cmd(*args):
@@ -35,6 +35,8 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("xhs-cli")
+        if (BASE / "xhs-cli.ico").exists():
+            self.iconbitmap(str(BASE / "xhs-cli.ico"))
         self.geometry("460x620")
         self.status = tk.StringVar(value="加载中…")
         ttk.Label(self, textvariable=self.status, wraplength=430).pack(pady=10)
@@ -51,7 +53,7 @@ class App(tk.Tk):
         ttk.Button(srow, text="搜索", command=self.search).pack(side="left")
         self.out = tk.Text(self, height=14, width=58)
         self.out.pack(pady=8, padx=8)
-        self.refresh()
+        self.status.set("xhs-cli ready; sign in only when requested.")
 
     def log(self, text):
         self.out.delete("1.0", "end"); self.out.insert("end", text)

@@ -4,8 +4,13 @@ import json, subprocess, sys
 from pathlib import Path
 
 BASE = Path(__file__).parent
-PY = BASE / ".venv" / "bin" / "python"
-CLI = BASE / "xhs.py"
+VERSION_FILE = BASE / "VERSION"
+VERSION = VERSION_FILE.read_text(encoding="utf-8").strip() if VERSION_FILE.is_file() else "dev"
+if getattr(sys, "frozen", False):
+    binary = "xhs-cli.exe" if sys.platform == "win32" else "xhs-cli"
+    CLI_ARGS = [str(Path(sys.executable).resolve().with_name(binary))]
+else:
+    CLI_ARGS = [sys.executable, str((BASE / "xhs.py").resolve())]
 
 TOOLS = [
     {"name": "xhs_search", "description": "按关键词搜索小红书笔记，返回标题/作者/点赞/链接（只读，需先 xhs login）",
@@ -19,7 +24,7 @@ TOOLS = [
 ]
 
 def run_cli(*argv):
-    p = subprocess.run([str(PY), str(CLI), *argv], capture_output=True, text=True, timeout=180)
+    p = subprocess.run([*CLI_ARGS, *argv], capture_output=True, text=True, timeout=180)
     return (p.stdout or p.stderr).strip()
 
 def call_tool(name, args):
@@ -35,7 +40,7 @@ def handle(req):
     method = req.get("method")
     if method == "initialize":
         return {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}},
-                "serverInfo": {"name": "xhs-readonly", "version": "0.1.0"}}
+                "serverInfo": {"name": "xhs-readonly", "version": VERSION}}
     if method == "tools/list":
         return {"tools": TOOLS}
     if method == "tools/call":
@@ -68,8 +73,8 @@ def serve_http(port):
             body = json.dumps(resp, ensure_ascii=False).encode()
             self.send_response(200); self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
-    print(f"xhs-mcp listening on 0.0.0.0:{port}", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", port), H).serve_forever()
+    print(f"xhs-mcp listening on 127.0.0.1:{port}", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
 
 def main():
     if len(sys.argv) > 2 and sys.argv[1] == "--http":
@@ -85,7 +90,7 @@ def main():
         method, rid = req.get("method"), req.get("id")
         if method == "initialize":
             result = {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}},
-                      "serverInfo": {"name": "xhs-readonly", "version": "0.1.0"}}
+                      "serverInfo": {"name": "xhs-readonly", "version": VERSION}}
         elif method == "tools/list":
             result = {"tools": TOOLS}
         elif method == "tools/call":
