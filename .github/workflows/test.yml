@@ -23,4 +23,4 @@ jobs:
           python -m compileall -q xhs.py xhs_gui.py mcp_server.py packaging
           python xhs.py --version
           python xhs.py --help
-          printf '%s\\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python mcp_server.py | grep xhs_search
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python mcp_server.py | grep xhs_search
