@@ -21,10 +21,10 @@
         </Component>
     </DirectoryRef>
     <!-- 安装后建 venv + 装依赖 + 命令 shim -->
-    <CustomAction Id="SetupEnv" Directory="INSTALLFOLDER"
+    <CustomAction Id="SetupEnv" FileKey="install_ps1"
                   ExeCommand="powershell.exe -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]install.ps1&quot;"
                   Execute="deferred" Impersonate="no" Return="ignore"/>
-    <CustomAction Id="SetupService" Directory="INSTALLFOLDER"
+    <CustomAction Id="SetupService" FileKey="setup_service"
                   ExeCommand="powershell.exe -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]setup-service.ps1&quot;"
                   Execute="deferred" Impersonate="no" Return="ignore"/>
     <InstallExecuteSequence>
