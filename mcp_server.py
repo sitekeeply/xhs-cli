@@ -77,6 +77,19 @@ def serve_http(port):
     ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
 
 def main():
+    if sys.argv[1:2] == ["service"]:
+        from mcp_local_service import command
+
+        def rpc(req):
+            result = handle(req)
+            response = {"jsonrpc": "2.0", "id": req["id"]}
+            if result is None:
+                response["error"] = {"code": -32601, "message": "Method not found"}
+            else:
+                response["result"] = result
+            return response
+
+        raise SystemExit(command("xhs-cli", 18060, sys.argv[2:], rpc))
     if len(sys.argv) > 2 and sys.argv[1] == "--http":
         serve_http(int(sys.argv[2])); return
     for line in sys.stdin:

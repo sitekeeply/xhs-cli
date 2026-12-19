@@ -57,6 +57,11 @@ try {
   Start-Sleep -Milliseconds 500
  }
  if(!$seen){throw 'MSI shortcut did not open its GUI'}
+ $env:MCP_TEST_BINARY=Join-Path (Split-Path $exe -Parent) 'xhs-mcp.exe'
+ try {
+   python -m unittest discover -s tests -p test_local_mcp.py -v
+   if ($LASTEXITCODE -ne 0) { throw 'Installed MCP service regression test failed' }
+ } finally { Remove-Item Env:MCP_TEST_BINARY -ErrorAction SilentlyContinue }
  Write-Output "Verified $Name MSI: installed executables, machine PATH, both shells and desktop shortcut."
 } finally {
  Get-Process -Name "$Name-gui" -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $gui} | Stop-Process -Force

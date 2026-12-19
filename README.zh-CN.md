@@ -60,3 +60,16 @@ xhs-cli --help
 ## 发布
 
 合并到 `main` 后自动按 SemVer 计算版本：不加标签升补丁（例如 `1.0.0 → 1.0.1`）；加 `release:minor` 升次版本（`1.0.1 → 1.1.0`）；加 `release:major` 升大版本（`1.1.0 → 2.0.0`）。不要同时加两个标签。直接推送不触发发布；手动从 `main` 启动时沿用对应 PR 标签，无对应 PR 则升补丁。发布前必须通过平台测试、打包和安装冒烟；通过后为验证过的提交发布同名 tag 和 Release，不建发布分支。
+
+### 常驻 MCP（可选）
+
+使用已安装的 `xhs-mcp service start` 启动，退出终端后继续运行。Agent 的 Streamable HTTP URL：`http://<运行机器的IP>:18060/mcp`。默认监听 `0.0.0.0`；可访问端口的任何设备都能直接调用，不建议暴露到公网。
+
+```sh
+xhs-mcp service status
+xhs-mcp service restart
+xhs-mcp service stop
+xhs-mcp service start --host 127.0.0.1 --port 18060
+```
+
+使用自定义端口时，查看、停止或重启也需指定同一个 `--port`；重启时可重新指定 `--host`。不自动开机启动。
