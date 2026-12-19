@@ -23,14 +23,23 @@ with tempfile.TemporaryDirectory(prefix='xhs-cli-build-') as work:
         flags=['--noconsole','--icon',str(icon)] if name.endswith('-gui') else []
         subprocess.run([sys.executable,'-m','PyInstaller','--onefile','--noconfirm','--name',name,'--distpath',str(stage),'--workpath',str(work/name),'--specpath',str(work),'--collect-all','playwright','--add-data',str(root/'VERSION')+':.',*flags,str(root/src)],check=True)
     exe=stage/('xhs-cli'+ext)
-    subprocess.run([exe,'--help'],env=env,check=True,timeout=60)
-    subprocess.run([exe,'--version'],env=env,check=True,timeout=60)
-    smoke_env=dict(env)
+    if system=='windows':
+        with exe.open('rb') as f:
+            assert f.read(2)==b'MZ'
+            f.seek(60)
+            f.seek(int.from_bytes(f.read(4),'little'))
+            assert f.read(4)==b'PE\0\0'
+    else:
+        desc=subprocess.check_output(['file',str(exe)],text=True)
+        assert ('ELF' if system=='linux' else 'Mach-O') in desc
+    smoke_env=dict(env,PATH=str(stage),PYTHONHOME=str(work/'no-python'))
     smoke_env.pop('PLAYWRIGHT_BROWSERS_PATH',None)
     for key in ('XHS_BROWSER','XHS_BROWSER_EXE','HTTPS_PROXY','https_proxy'):
         smoke_env.pop(key,None)
+    subprocess.run([exe,'--help'],env=smoke_env,check=True,timeout=60)
+    subprocess.run([exe,'--version'],env=smoke_env,check=True,timeout=60)
     subprocess.run([exe,'self-test'],env=smoke_env,check=True,timeout=120)
-    response=subprocess.check_output([stage/('xhs-mcp'+ext)],input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',env=env,text=True,timeout=60)
+    response=subprocess.check_output([stage/('xhs-mcp'+ext)],input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',env=smoke_env,text=True,timeout=60)
     assert 'xhs_search' in response and 'xhs_read' in response
     for name in ('README.md','README.zh-CN.md'):
         shutil.copy2(root/name,stage/name)
@@ -47,6 +56,11 @@ with tempfile.TemporaryDirectory(prefix='xhs-cli-build-') as work:
         for cmd in (['cmd.exe','/d','/c','xhs-cli --version'],['pwsh','-NoProfile','-Command','xhs-cli --version']):
             assert subprocess.check_output(cmd,cwd=work,env=e,text=True,timeout=60).strip()==f'xhs-cli {ver}'
         shutil.make_archive(str(output),'zip',stage.parent,stage.name)
+        from build_msi import build_msi
+        msi=dist/f'xhs-cli-{ver}-x64.msi'
+        native=build_msi(stage,ver,work,msi)
+        for opt in ('--version','--help'):
+            subprocess.run([native,opt],env=dict(smoke_env,PATH=str(native.parent)),check=True,timeout=60)
     else:
         subprocess.run(['tar','-czf',str(output)+'.tar.gz','-C',work,stage.name],check=True)
     if system=='linux':
@@ -57,4 +71,4 @@ with tempfile.TemporaryDirectory(prefix='xhs-cli-build-') as work:
         bin=pkg/'usr/bin';bin.mkdir(parents=True)
         for name in entries:(bin/name).symlink_to('/opt/xhs-cli/'+name)
         (pkg/'DEBIAN/control').write_text(f'Package: xhs-cli\nVersion: {ver}\nArchitecture: amd64\nDepends: libc6, libnss3, libatk1.0-0, libatk-bridge2.0-0, libx11-6, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxrandr2, libgbm1, libpango-1.0-0, libcairo2, libasound2\nMaintainer: sitekeeply\nDescription: Read-only Xiaohongshu CLI\n')
-        subprocess.run(['dpkg-deb','--build','--root-owner-group',pkg,dist/f'xhs-cli_{ver}_amd64.deb'],check=True)
+        subprocess.run(['dpkg-deb','-Zgzip','-z3','--build','--root-owner-group',pkg,dist/f'xhs-cli_{ver}_amd64.deb'],check=True)

@@ -16,26 +16,33 @@ brew tap | grep -Fxq "$tap" || brew tap-new "$tap"
 f="$(brew --repository "$tap")/Formula/$n.rb"
 mkdir -p "$(dirname "$f")"
 hash="$(shasum -a 256 "$store/$asset" | awk '{print $1}')"
-python3 - "$f" "$store/$asset" "$n" "$m" "$v" "$hash" <<'PYFORMULA'
-from pathlib import Path
-import sys
-f,asset,n,m,v,sha=sys.argv[1:]
-klass=''.join(w.capitalize() for w in n.split('-'))
-Path(f).write_text(f'''class {klass} < Formula
-  desc "Install the authenticated and verified {n} release"
-  homepage "https://github.com/sitekeeply/{n}"
-  url "{Path(asset).as_uri()}"
-  sha256 "{sha}"
-  version "{v}"
+url_for() {
+  local LC_ALL=C value="$1" out="" ch esc i
+  for ((i=0;i<${#value};i++)); do
+    ch="${value:i:1}"
+    case "$ch" in
+      [a-zA-Z0-9._~/-]) out+="$ch";;
+      *) printf -v esc '%%%02X' "'$ch"; out+="$esc";;
+    esac
+  done
+  printf 'file://%s' "$out"
+}
+uri="$(url_for "$store/$asset")"
+cat > "$f" <<FORMULA
+class XhsCli < Formula
+  desc "Install the authenticated and verified $n release"
+  homepage "https://github.com/sitekeeply/$n"
+  url "$uri"
+  sha256 "$hash"
+  version "$v"
   def install
     libexec.install Dir["*"]
-    bin.install_symlink libexec/"{n}", libexec/"{m}"
+    bin.install_symlink libexec/"$n", libexec/"$m"
   end
   test do
-    assert_match "{v}", shell_output("#{{bin}}/{n} --version")
+    assert_match "$v", shell_output("#{bin}/$n --version")
   end
 end
-''')
-PYFORMULA
+FORMULA
 if brew list --formula "$tap/$n" >/dev/null 2>&1; then brew reinstall "$tap/$n"; else brew install "$tap/$n"; fi
 brew test "$tap/$n"

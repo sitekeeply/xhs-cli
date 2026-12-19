@@ -57,6 +57,9 @@ jobs:
       - run: python -m pip install -r requirements.txt pyinstaller
       - run: python -m compileall -q xhs.py xhs_gui.py mcp_server.py
       - run: python packaging/build_native.py --target ${{ matrix.target }}
+      - if: matrix.target == 'windows-x64'
+        name: Install MSI and verify both shells and its GUI shortcut
+        run: pwsh -NoProfile -File packaging/test-msi.ps1 -Name xhs-cli
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: cli-${{ matrix.target }}

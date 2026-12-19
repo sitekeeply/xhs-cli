@@ -4,15 +4,55 @@
 
 A read-only Xiaohongshu CLI and MCP server for QR-code sign-in, keyword search, and reading notes. It does not post, like, or comment. Keep the local browser profile and its cookies private.
 
-## Install
+## Installation
 
-Use a GitHub account with access to the private [releases](https://github.com/sitekeeply/xhs-cli/releases). Match the OS and CPU architecture, then check the asset against `SHA256SUMS`.
+The releases contain native executables (Windows PE, macOS Mach-O, Linux ELF). The Python runtime is bundled; installing and running the binaries does not require Python, pip, or a virtual environment.
 
-- **Windows:** Extract the whole ZIP, open PowerShell in that folder, and run `.\install.ps1`. Open a new Command Prompt or PowerShell and run `xhs-cli --version`. The desktop **xhs-cli** shortcut opens the management GUI. Unsigned builds can show a Windows SmartScreen warning.
+[Private releases](https://github.com/sitekeeply/xhs-cli/releases): sign in to a GitHub account with repository access. Compare downloaded packages to the SHA-256 hashes in `SHA256SUMS`.
 
-- **macOS (Homebrew):** With Homebrew, Python 3, and an authenticated GitHub CLI, run `gh repo clone sitekeeply/xhs-cli`, then `cd xhs-cli` and `bash packaging/brew-install.sh 0.0.1`. The script verifies and installs the authenticated asset with a local tap; nothing is made public.
+### Windows x64 · MSI
 
-- **Debian / Ubuntu (apt):** Download the matching DEB and run `sudo apt install ./xhs-cli_0.0.1_amd64.deb` (substitute the actual filename).
+Download and double-click **xhs-cli-0.0.1-x64.msi**. The installer adds the CLI to the system PATH and creates an icon-bearing **xhs-cli** desktop shortcut for the GUI. You can also launch the installer from PowerShell in your downloads directory:
+
+```powershell
+msiexec.exe /i ".\xhs-cli-0.0.1-x64.msi"
+```
+
+After installation, open a new Command Prompt or PowerShell:
+
+```text
+xhs-cli --version
+xhs-cli --help
+```
+
+An x64 ZIP is also available. Extract it and run `.\install.ps1` for a per-user install. Windows may prompt for these unsigned packages.
+
+### macOS · Homebrew (Apple Silicon / Intel)
+
+Requires Homebrew and an authenticated GitHub CLI with repository access. This downloads and verifies the private asset, then installs it via a local Homebrew tap.
+
+```bash
+gh auth status
+gh repo clone sitekeeply/xhs-cli
+cd xhs-cli
+bash packaging/brew-install.sh 0.0.1
+xhs-cli --version
+xhs-cli --help
+```
+
+### Linux · Debian / Ubuntu (APT)
+
+Download a DEB for your CPU architecture. Example for x86-64:
+
+```bash
+gh auth status
+gh release download 0.0.1 -R sitekeeply/xhs-cli -p xhs-cli_0.0.1_amd64.deb
+sudo apt install ./xhs-cli_0.0.1_amd64.deb
+xhs-cli --version
+xhs-cli --help
+```
+
+The Linux DEB currently targets x86-64.
 
 ## CLI and GUI
 

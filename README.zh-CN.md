@@ -6,13 +6,53 @@
 
 ## 安装
 
-使用有仓库权限的 GitHub 账号打开[私有发布页](https://github.com/sitekeeply/xhs-cli/releases)。按系统和 CPU 架构下载，用 `SHA256SUMS` 校验。
+发布包包含各平台独立可执行文件（Windows PE、macOS Mach-O、Linux ELF）。Python 运行库已内置，日常安装和运行无需单独安装 Python、pip，也不用建虚拟环境。
 
-- **Windows：**完整解压 ZIP，在该目录打开 PowerShell，运行 `.\install.ps1`。新开 cmd 或 PowerShell，运行 `xhs-cli --version`。桌面的 **xhs-cli** 快捷方式打开管理 GUI。未签名的软件可能显示 Windows SmartScreen 提示。
+[私有 Releases](https://github.com/sitekeeply/xhs-cli/releases)：先用有仓库权限的 GitHub 账号登录。附件的 SHA-256 校验见同一 Release 的 `SHA256SUMS`。
 
-- **macOS（Homebrew）：**准备 Homebrew 和 Python 3，用已登录的 GitHub CLI 执行 `gh repo clone sitekeeply/xhs-cli`，然后 `cd xhs-cli` 和 `bash packaging/brew-install.sh 0.0.1`。脚本下载并校验私有附件，走本机 tap，不公开任何文件。
+### Windows x64 · MSI
 
-- **Debian / Ubuntu（apt）：**下载对应 DEB，运行 `sudo apt install ./xhs-cli_0.0.1_amd64.deb`（换成实际下载的文件名）。
+下载并双击 **xhs-cli-0.0.1-x64.msi**，按安装界面操作。安装器将 CLI 加入系统 PATH，并创建带图标的桌面 **xhs-cli** 快捷方式，双击打开 GUI。也可在下载目录用 PowerShell 安装：
+
+```powershell
+msiexec.exe /i ".\xhs-cli-0.0.1-x64.msi"
+```
+
+安装完新开 cmd 或 PowerShell 验证：
+
+```text
+xhs-cli --version
+xhs-cli --help
+```
+
+另有 Windows x64 ZIP，完整解压后运行 `.\install.ps1` 可做当前用户安装。安装包未签名，Windows 可能提示。
+
+### macOS · Homebrew (Apple Silicon / Intel)
+
+需要 Homebrew 和拥有仓库权限的 GitHub CLI。脚本从私有 Release 下载、校验并用本机 Homebrew 安装，不创建公有 tap。
+
+```bash
+gh auth status
+gh repo clone sitekeeply/xhs-cli
+cd xhs-cli
+bash packaging/brew-install.sh 0.0.1
+xhs-cli --version
+xhs-cli --help
+```
+
+### Linux · Debian / Ubuntu (APT)
+
+下载与系统架构一致的 DEB。下例为 x86-64：
+
+```bash
+gh auth status
+gh release download 0.0.1 -R sitekeeply/xhs-cli -p xhs-cli_0.0.1_amd64.deb
+sudo apt install ./xhs-cli_0.0.1_amd64.deb
+xhs-cli --version
+xhs-cli --help
+```
+
+当前 Linux DEB 仅提供 x86-64。
 
 ## CLI 与 GUI
 
