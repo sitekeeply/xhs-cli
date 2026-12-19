@@ -1,4 +1,5 @@
 param([Parameter(Mandatory=$true)][string]$Name)
+$mcpTestPython=(Get-Command python -CommandType Application).Source
 $ErrorActionPreference='Stop'
 $packages=@(Get-ChildItem -LiteralPath dist -File -Filter "$Name-*-x64.msi")
 if($packages.Count -ne 1){throw "Expected exactly one MSI"}
@@ -59,7 +60,7 @@ try {
  if(!$seen){throw 'MSI shortcut did not open its GUI'}
  $env:MCP_TEST_BINARY=Join-Path (Split-Path $exe -Parent) 'xhs-mcp.exe'
  try {
-   python -m unittest discover -s tests -p test_local_mcp.py -v
+   & $mcpTestPython -m unittest discover -s tests -p test_local_mcp.py -v
    if ($LASTEXITCODE -ne 0) { throw 'Installed MCP service regression test failed' }
  } finally { Remove-Item Env:MCP_TEST_BINARY -ErrorAction SilentlyContinue }
  Write-Output "Verified $Name MSI: installed executables, machine PATH, both shells and desktop shortcut."
