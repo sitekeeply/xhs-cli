@@ -52,4 +52,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
-        run: gh release upload v0.2.0 xhs-cli-${{ matrix.name }}.* --repo ${{ github.repository }} --clobber
+        run: gh release upload v0.0.1 xhs-cli-${{ matrix.name }}.* --repo ${{ github.repository }} --clobber
