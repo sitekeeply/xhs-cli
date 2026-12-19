@@ -279,6 +279,9 @@ async def smoke_browser(_args):
                 await ctx.close()
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(prog="xhs", description="小红书只读 CLI（搜索/查看，无发布）")
     version_file = Path(__file__).with_name("VERSION")
     ap.add_argument("--version", action="version", version="xhs-cli " + version_file.read_text(encoding="ascii").strip())

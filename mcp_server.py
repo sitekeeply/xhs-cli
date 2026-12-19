@@ -24,7 +24,7 @@ TOOLS = [
 ]
 
 def run_cli(*argv):
-    p = subprocess.run([*CLI_ARGS, *argv], capture_output=True, text=True, timeout=180)
+    p = subprocess.run([*CLI_ARGS, *argv], capture_output=True, encoding="utf-8", errors="replace", timeout=180)
     return (p.stdout or p.stderr).strip()
 
 def call_tool(name, args):
