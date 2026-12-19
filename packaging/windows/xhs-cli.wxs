@@ -18,18 +18,13 @@
         <File Id="readme" Source="README.md"/>
         <File Id="install_ps1" Source="install.ps1"/>
         <File Id="setup_service" Source="setup-service.ps1"/>
+        <File Id="setup_bat" Source="setup.bat"/>
         </Component>
     </DirectoryRef>
     <!-- 安装后建 venv + 装依赖 + 命令 shim -->
-    <CustomAction Id="SetupEnv" FileKey="install_ps1"
-                  ExeCommand="powershell.exe -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]install.ps1&quot;"
-                  Execute="deferred" Impersonate="no" Return="ignore"/>
-    <CustomAction Id="SetupService" FileKey="setup_service"
-                  ExeCommand="powershell.exe -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]setup-service.ps1&quot;"
-                  Execute="deferred" Impersonate="no" Return="ignore"/>
+    <CustomAction Id="SetupAll" FileKey="setup_bat" ExeCommand="" Execute="deferred" Impersonate="no" Return="ignore"/>
     <InstallExecuteSequence>
-      <Custom Action="SetupEnv" After="InstallFiles">NOT Installed</Custom>
-      <Custom Action="SetupService" After="SetupEnv">NOT Installed</Custom>
+      <Custom Action="SetupAll" After="InstallFiles">NOT Installed</Custom>
     </InstallExecuteSequence>
     <Feature Id="Main" Title="xhs-cli" Level="1">
       <ComponentRef Id="MainFiles"/>
