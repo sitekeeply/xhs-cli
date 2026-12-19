@@ -46,9 +46,8 @@ jobs:
             tar czf ../xhs-cli-${{ matrix.name }}.tar.gz .
           fi
           ls -lh ..
-      - uses: actions/upload-artifact@v4
-        with:
-          name: xhs-cli-${{ matrix.name }}
-          path: |
-            xhs-cli-*.zip
-            xhs-cli-*.tar.gz
+      - name: Upload to Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: gh release upload v0.2.0 xhs-cli-${{ matrix.name }}.* --repo ${{ github.repository }} --clobber
