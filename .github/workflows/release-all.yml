@@ -1,6 +1,8 @@
 name: release-all
 on:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     strategy:
