@@ -1,5 +1,6 @@
-import json, os, re, subprocess, sys
+import json, os, re, subprocess, sys, time
 from pathlib import Path
+from semver import bump_for, merged_pull_requests, next_version, version_tuple
 
 def git(*args):
     return subprocess.check_output(['git', *args], text=True).strip()
@@ -11,15 +12,40 @@ source=os.environ['RELEASE_SOURCE']
 mode=sys.argv[1]
 if not re.fullmatch(r'[0-9a-f]{40}', source):
     raise SystemExit('Invalid release source')
+def release_bump():
+    event=os.environ["GITHUB_EVENT_NAME"]
+    if event not in {"push","workflow_dispatch"} or os.environ["GITHUB_REF"]!="refs/heads/main":
+        return None
+    manual=event=="workflow_dispatch"
+    repo=os.environ["GITHUB_REPOSITORY"]
+    attempts=1 if manual else 5
+    for attempt in range(attempts):
+        found=json.loads(subprocess.check_output(
+            ["gh","api",f"repos/{repo}/commits/{source}/pulls","--paginate","--slurp"],text=True))
+        exact=merged_pull_requests((pr for page in found for pr in page),source,repo)
+        if len(exact)>1:
+            raise SystemExit("Multiple merged pull requests matched the exact main SHA")
+        if exact:
+            return bump_for([entry["name"] for entry in exact[0].get("labels",[])])
+        if attempt+1<attempts:
+            time.sleep(4)
+    return "patch" if manual else None
+
+bump = release_bump() if mode=="prepare" else os.environ["RELEASE_BUMP"]
+if bump is None:
+    print("Direct push or non-main dispatch: no release planned")
+    sys.exit(0)
 git('fetch', '--tags', 'origin')
-numeric=[x for x in git('tag','--list').splitlines() if re.fullmatch(r'0\.0\.[1-9][0-9]*',x)]
+numeric=[x for x in git('tag','--list').splitlines() if version_tuple(x) is not None]
 matching=[x for x in numeric if git('rev-parse',f'refs/tags/{x}^{{}}')==source]
 if len(matching)>1:
     raise SystemExit('Multiple release tags on this source')
-ver=matching[0] if matching else f"0.0.{max((int(x.split('.')[-1]) for x in numeric),default=0)+1}"
+ver=matching[0] if matching else next_version(numeric,bump)
 if mode=='prepare':
     with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as f:
         print(f'version={ver}', file=f)
+        print(f'bump={bump}', file=f)
+        print('eligible=true', file=f)
 elif mode=='publish':
     if ver!=os.environ['RELEASE_VERSION']:
         raise SystemExit('Version allocation changed; retry this workflow')
