@@ -20,6 +20,7 @@ def make_source(stage, version, output):
     node(product, "Package", InstallerVersion="500", Compressed="yes", InstallScope="perMachine")
     node(product, "MajorUpgrade", DowngradeErrorMessage="A newer version of xhs-cli is already installed.")
     node(product, "MediaTemplate", EmbedCab="yes")
+    node(product, "Icon", Id="XhsShortcutIcon.exe", SourceFile=str((stage / "xhs-cli-gui.exe").resolve()))
     target = node(product, "Directory", Id="TARGETDIR", Name="SourceDir")
     node(target, "Directory", Id="DesktopFolder")
     pf = node(target, "Directory", Id="ProgramFiles64Folder")
@@ -41,7 +42,7 @@ def make_source(stage, version, output):
                      Value="[INSTALLDIR]", System="yes", Permanent="no")
             if rel == "xhs-cli-gui.exe":
                 node(file, "Shortcut", Id="XhsDesktop", Directory="DesktopFolder", Name="xhs-cli",
-                     WorkingDirectory="INSTALLDIR", Advertise="yes")
+                     WorkingDirectory="INSTALLDIR", Advertise="yes", Icon="XhsShortcutIcon.exe", IconIndex="0")
     emit(stage, dest)
     feature = node(product, "Feature", Id="Main", Title="xhs-cli", Level="1")
     for cid in refs:
