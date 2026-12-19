@@ -29,13 +29,15 @@ xhs-cli --help
 
 ### macOS · Homebrew (Apple Silicon / Intel)
 
-需要 Homebrew 和拥有仓库权限的 GitHub CLI。脚本从私有 Release 下载、校验并用本机 Homebrew 安装，不创建公有 tap。
+需要 Homebrew 和拥有此仓库及私有 Tap 访问权限的 GitHub 账号。先用已登录的 GitHub CLI 配置 Git 认证；Homebrew 自动选择 Apple Silicon/Intel，下载并校验预编译安装包，不拉取或编译 CLI 源码。
 
 ```bash
+brew install gh  # if needed
 gh auth status
-gh repo clone sitekeeply/xhs-cli
-cd xhs-cli
-bash packaging/brew-install.sh 0.0.1
+gh auth setup-git
+brew tap sitekeeply/private-tools
+brew trust --formula sitekeeply/private-tools/xhs-cli
+brew install sitekeeply/private-tools/xhs-cli
 xhs-cli --version
 xhs-cli --help
 ```

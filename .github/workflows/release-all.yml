@@ -57,6 +57,19 @@ jobs:
       - run: python -m pip install -r requirements.txt pyinstaller
       - run: python -m compileall -q xhs.py xhs_gui.py mcp_server.py
       - run: python packaging/build_native.py --target ${{ matrix.target }}
+      - if: runner.os == 'Linux'
+        name: Install native DEB and verify the installed Linux ELF
+        shell: bash
+        run: |
+          shopt -s nullglob
+          debs=("$PWD"/dist/xhs-cli_*.deb)
+          test "${#debs[@]}" = 1
+          sudo apt-get install -y --no-install-recommends "${debs[0]}"
+          file -L /usr/bin/xhs-cli | grep ELF
+          mkdir -p "$RUNNER_TEMP/cli-only-path"
+          export PATH="$RUNNER_TEMP/cli-only-path"
+          /usr/bin/xhs-cli --version
+          /usr/bin/xhs-cli --help
       - if: matrix.target == 'windows-x64'
         name: Install MSI and verify both shells and its GUI shortcut
         run: pwsh -NoProfile -File packaging/test-msi.ps1 -Name xhs-cli

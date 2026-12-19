@@ -29,13 +29,15 @@ An x64 ZIP is also available. Extract it and run `.\install.ps1` for a per-user 
 
 ### macOS · Homebrew (Apple Silicon / Intel)
 
-Requires Homebrew and an authenticated GitHub CLI with repository access. This downloads and verifies the private asset, then installs it via a local Homebrew tap.
+Requires Homebrew and GitHub access to this repository and the private tap. Configure Git authentication with the signed-in GitHub CLI. Homebrew selects Apple Silicon or Intel, downloads a verified prebuilt package, and does not clone or compile the CLI source.
 
 ```bash
+brew install gh  # if needed
 gh auth status
-gh repo clone sitekeeply/xhs-cli
-cd xhs-cli
-bash packaging/brew-install.sh 0.0.1
+gh auth setup-git
+brew tap sitekeeply/private-tools
+brew trust --formula sitekeeply/private-tools/xhs-cli
+brew install sitekeeply/private-tools/xhs-cli
 xhs-cli --version
 xhs-cli --help
 ```
