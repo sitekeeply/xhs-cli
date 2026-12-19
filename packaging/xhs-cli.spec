@@ -11,7 +11,7 @@ Read-only Xiaohongshu CLI + MCP server (QR login, search, view notes).
 
 %install
 mkdir -p %{buildroot}/opt/xhs-cli %{buildroot}/usr/local/bin %{buildroot}/usr/lib/systemd/system
-cp xhs.py mcp_server.py requirements.txt README.md VERSION %{buildroot}/opt/xhs-cli/
+cp %{_sourcedir}/xhs.py %{_sourcedir}/mcp_server.py %{_sourcedir}/requirements.txt %{_sourcedir}/README.md %{_sourcedir}/VERSION %{buildroot}/opt/xhs-cli/
 printf '#!/usr/bin/env bash\nexec /opt/xhs-cli/.venv/bin/python /opt/xhs-cli/xhs.py "$@"\n' > %{buildroot}/usr/local/bin/xhs-cli
 chmod +x %{buildroot}/usr/local/bin/xhs-cli
 
