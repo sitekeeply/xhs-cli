@@ -32,14 +32,20 @@ with tempfile.TemporaryDirectory(prefix='xhs-cli-build-') as work:
     subprocess.run([exe,'self-test'],env=smoke_env,check=True,timeout=120)
     response=subprocess.check_output([stage/('xhs-mcp'+ext)],input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',env=env,text=True,timeout=60)
     assert 'xhs_search' in response and 'xhs_read' in response
-    shutil.copy2(root/'README.md',stage/'README.md')
+    for name in ('README.md','README.zh-CN.md'):
+        shutil.copy2(root/name,stage/name)
     output=dist/stage.name
     if system=='windows':
         shutil.copy2(icon,stage/icon.name)
         shutil.copy2(root/'packaging/install.ps1',stage/'install.ps1')
         check=work/'installed'
-        subprocess.run(['pwsh','-NoProfile','-File',stage/'install.ps1','-Bin',check,'-NoPath','-NoShortcut'],check=True)
-        subprocess.run([check/'xhs-cli.exe','--version'],env=env,check=True)
+        subprocess.run(['pwsh','-NoProfile','-File',stage/'install.ps1','-Bin',check,'-NoPath','-ShortcutDirectory',work],check=True)
+        assert (work/'xhs-cli.lnk').is_file()
+        for name in ('xhs-cli-gui.exe','xhs-cli.ico'):
+            assert (check/name).is_file()
+        e=dict(env,PATH=str(check)+os.pathsep+env['PATH'])
+        for cmd in (['cmd.exe','/d','/c','xhs-cli --version'],['pwsh','-NoProfile','-Command','xhs-cli --version']):
+            assert subprocess.check_output(cmd,cwd=work,env=e,text=True,timeout=60).strip()==f'xhs-cli {ver}'
         shutil.make_archive(str(output),'zip',stage.parent,stage.name)
     else:
         subprocess.run(['tar','-czf',str(output)+'.tar.gz','-C',work,stage.name],check=True)
