@@ -6,55 +6,45 @@
 
 ## 安装
 
-发布包包含各平台独立可执行文件（Windows PE、macOS Mach-O、Linux ELF）。Python 运行库已内置，日常安装和运行无需单独安装 Python、pip，也不用建虚拟环境。
+预编译程序是目标平台的原生可执行文件：Windows PE、macOS Mach-O、Linux ELF。运行库已随包分发，无需装 Python、pip 或虚拟环境。
 
-[私有 Releases](https://github.com/sitekeeply/xhs-cli/releases)：先用有仓库权限的 GitHub 账号登录。附件的 SHA-256 校验见同一 Release 的 `SHA256SUMS`。
+无需登录：在[公开 Releases](https://github.com/sitekeeply/xhs-cli/releases)选择版本与架构；可用同版本的 [SHA256SUMS](https://github.com/sitekeeply/xhs-cli/releases/download/0.0.1/SHA256SUMS) 校验。以下示例固定为 0.0.1。
 
 ### Windows x64 · MSI
 
-下载并双击 **xhs-cli-0.0.1-x64.msi**，按安装界面操作。安装器将 CLI 加入系统 PATH，并创建带图标的桌面 **xhs-cli** 快捷方式，双击打开 GUI。也可在下载目录用 PowerShell 安装：
-
-```powershell
-msiexec.exe /i ".\xhs-cli-0.0.1-x64.msi"
-```
-
-安装完新开 cmd 或 PowerShell 验证：
+[下载并双击 xhs-cli-0.0.1-x64.msi](https://github.com/sitekeeply/xhs-cli/releases/download/0.0.1/xhs-cli-0.0.1-x64.msi)。安装器设置 PATH 并创建带图标的桌面 GUI 快捷方式。安装后打开新的 cmd 或 PowerShell：
 
 ```text
 xhs-cli --version
 xhs-cli --help
 ```
 
-另有 Windows x64 ZIP，完整解压后运行 `.\install.ps1` 可做当前用户安装。安装包未签名，Windows 可能提示。
+目前 Windows 只提供 x64 安装包。
 
 ### macOS · Homebrew (Apple Silicon / Intel)
 
-需要 Homebrew 和拥有此仓库及私有 Tap 访问权限的 GitHub 账号。先用已登录的 GitHub CLI 配置 Git 认证；Homebrew 自动选择 Apple Silicon/Intel，下载并校验预编译安装包，不拉取或编译 CLI 源码。
+公开 Tap 自动选择架构并验证预编译包，不拉取 CLI 源码，无需 GitHub 登录。
 
 ```bash
-brew install gh  # if needed
-gh auth status
-gh auth setup-git
-brew tap sitekeeply/private-tools
-brew trust --formula sitekeeply/private-tools/xhs-cli
-brew install sitekeeply/private-tools/xhs-cli
+brew tap sitekeeply/tap
+brew trust --formula sitekeeply/tap/xhs-cli-binary
+brew install sitekeeply/tap/xhs-cli-binary
 xhs-cli --version
 xhs-cli --help
 ```
 
+新的 `xhs-cli-binary` 公式安装的命令仍叫 `xhs-cli`。旧版 `xhs-cli` 公式及后台服务不受影响；新旧公式不能同时链接同名命令。
+
 ### Linux · Debian / Ubuntu (APT)
 
-下载与系统架构一致的 DEB。下例为 x86-64：
+以下是 x86-64；当前只提供 x86-64 DEB。
 
 ```bash
-gh auth status
-gh release download 0.0.1 -R sitekeeply/xhs-cli -p xhs-cli_0.0.1_amd64.deb
+curl -fLO "https://github.com/sitekeeply/xhs-cli/releases/download/0.0.1/xhs-cli_0.0.1_amd64.deb"
 sudo apt install ./xhs-cli_0.0.1_amd64.deb
 xhs-cli --version
 xhs-cli --help
 ```
-
-当前 Linux DEB 仅提供 x86-64。
 
 ## CLI 与 GUI
 
