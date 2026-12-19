@@ -21,6 +21,11 @@ async def context(pw, headless=True):
     engine_name = os.environ.get("XHS_BROWSER", "chromium")
     engine = getattr(pw, engine_name)
     exe = os.environ.get("XHS_BROWSER_EXE")
+    if not exe:
+        # 打包版自带 Chromium：./chromium/**/headless_shell|chrome|Chromium
+        for cand in (BASE / "chromium").rglob("*"):
+            if cand.is_file() and cand.name in ("headless_shell", "headless_shell.exe", "chrome", "chrome.exe", "Chromium"):
+                exe = str(cand); break
     if exe:
         kw["executable_path"] = exe
     try:
