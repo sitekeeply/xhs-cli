@@ -1,0 +1,59 @@
+import json, os, re, subprocess, sys
+from pathlib import Path
+
+def git(*args):
+    return subprocess.check_output(['git', *args], text=True).strip()
+
+def sh(*args):
+    subprocess.run(args, check=True)
+
+source=os.environ['RELEASE_SOURCE']
+mode=sys.argv[1]
+if not re.fullmatch(r'[0-9a-f]{40}', source):
+    raise SystemExit('Invalid release source')
+git('fetch', '--tags', 'origin')
+numeric=[x for x in git('tag','--list').splitlines() if re.fullmatch(r'0\.0\.[1-9][0-9]*',x)]
+matching=[x for x in numeric if git('rev-parse',f'refs/tags/{x}^{{}}')==source]
+if len(matching)>1:
+    raise SystemExit('Multiple release tags on this source')
+ver=matching[0] if matching else f"0.0.{max((int(x.split('.')[-1]) for x in numeric),default=0)+1}"
+if mode=='prepare':
+    with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as f:
+        print(f'version={ver}', file=f)
+elif mode=='publish':
+    if ver!=os.environ['RELEASE_VERSION']:
+        raise SystemExit('Version allocation changed; retry this workflow')
+    repo=os.environ['GITHUB_REPOSITORY']
+    target='refs/tags/'+ver
+    files=[str(x) for x in sorted(Path('release').glob('*')) if x.is_file()]
+    if len(files)<4 or not Path('release/SHA256SUMS').is_file():
+        raise SystemExit('Incomplete release assets; no tag created')
+    remote=git('ls-remote','origin',target,target+'^{}').splitlines()
+    refs={row.split()[1]:row.split()[0] for row in remote}
+    if refs and refs.get(target+'^{}',refs.get(target))!=source:
+        raise SystemExit('Tag exists at another commit; not publishing')
+    found=subprocess.run(['gh','release','view',ver,'--repo',repo,'--json','isDraft,targetCommitish,tagName,body'],capture_output=True,text=True)
+    args=['--repo',repo]
+    marker=f'<!-- sitekeeply-cli-release:{source} -->'
+    if found.returncode==0:
+        release=json.loads(found.stdout)
+        if not release['isDraft']:
+            if not refs:
+                raise SystemExit('Published release did not have the expected tag')
+            print(f'{ver} already published; preserving existing assets')
+            sys.exit(0)
+        if release['targetCommitish']!=source or release['tagName']!=ver or marker not in (release['body'] or ''):
+            raise SystemExit('Existing draft did not come from this source; not replacing')
+    else:
+        if 'not found' not in found.stderr.lower():
+            raise SystemExit(found.stderr)
+        sh('gh','release','create',ver,*args,'--draft','--target',source,'--generate-notes','--notes',marker,'--title',repo.split('/')[-1]+' '+ver)
+    sh('gh','release','upload',ver,*args,'--clobber',*files)
+    # Publishing the completed draft creates the tag. Do not push a tag separately.
+    remote=git('ls-remote','origin',target,target+'^{}').splitlines()
+    refs={row.split()[1]:row.split()[0] for row in remote}
+    if refs and refs.get(target+'^{}',refs.get(target))!=source:
+        raise SystemExit('Tag appeared at another commit; draft remains unpublished')
+    sh('gh','release','edit',ver,*args,'--draft=false','--latest')
+else:
+    raise SystemExit('Unsupported release mode')
