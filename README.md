@@ -6,55 +6,48 @@ A read-only Xiaohongshu CLI and MCP server for QR-code sign-in, keyword search, 
 
 ## Installation
 
-The releases contain native executables (Windows PE, macOS Mach-O, Linux ELF). The Python runtime is bundled; installing and running the binaries does not require Python, pip, or a virtual environment.
+These are prebuilt native executables: Windows PE, macOS Mach-O, and Linux ELF. The runtime is bundled; no system Python, pip, or virtual environment is needed.
 
-[Private releases](https://github.com/sitekeeply/xhs-cli/releases): sign in to a GitHub account with repository access. Compare downloaded packages to the SHA-256 hashes in `SHA256SUMS`.
+No GitHub sign-in is needed. Choose a version and architecture on the [public Releases page](https://github.com/sitekeeply/xhs-cli/releases) and verify against that version's [SHA256SUMS](https://github.com/sitekeeply/xhs-cli/releases/latest/download/SHA256SUMS). The commands below resolve the latest release tag automatically.
 
 ### Windows x64 · MSI
 
-Download and double-click **xhs-cli-0.0.1-x64.msi**. The installer adds the CLI to the system PATH and creates an icon-bearing **xhs-cli** desktop shortcut for the GUI. You can also launch the installer from PowerShell in your downloads directory:
-
-```powershell
-msiexec.exe /i ".\xhs-cli-0.0.1-x64.msi"
-```
-
-After installation, open a new Command Prompt or PowerShell:
+Download `xhs-cli-<version>-x64.msi` from the [latest release](https://github.com/sitekeeply/xhs-cli/releases/latest), then double-click it. The installer sets PATH and creates an icon-bearing desktop GUI shortcut. Open a new Command Prompt or PowerShell when finished:
 
 ```text
 xhs-cli --version
 xhs-cli --help
 ```
 
-An x64 ZIP is also available. Extract it and run `.\install.ps1` for a per-user install. Windows may prompt for these unsigned packages.
+Windows packages currently target x64.
 
 ### macOS · Homebrew (Apple Silicon / Intel)
 
-Requires Homebrew and GitHub access to this repository and the private tap. Configure Git authentication with the signed-in GitHub CLI. Homebrew selects Apple Silicon or Intel, downloads a verified prebuilt package, and does not clone or compile the CLI source.
+The public tap selects your architecture and verifies the prebuilt archive. No CLI source checkout or GitHub sign-in is needed.
 
 ```bash
-brew install gh  # if needed
-gh auth status
-gh auth setup-git
-brew tap sitekeeply/private-tools
-brew trust --formula sitekeeply/private-tools/xhs-cli
-brew install sitekeeply/private-tools/xhs-cli
+brew tap sitekeeply/tap
+brew trust --cask sitekeeply/tap/xhs-cli-binary
+brew install --cask sitekeeply/tap/xhs-cli-binary
 xhs-cli --version
 xhs-cli --help
 ```
+
+The new `xhs-cli-binary` cask still installs the `xhs-cli` command. It does not alter the legacy formula or its service. The cask and the old formula cannot both link the same commands.
 
 ### Linux · Debian / Ubuntu (APT)
 
-Download a DEB for your CPU architecture. Example for x86-64:
+The commands below target x86-64. The DEB currently targets x86-64 only.
 
 ```bash
-gh auth status
-gh release download 0.0.1 -R sitekeeply/xhs-cli -p xhs-cli_0.0.1_amd64.deb
-sudo apt install ./xhs-cli_0.0.1_amd64.deb
+repo="https://github.com/sitekeeply/xhs-cli"
+release="$(curl -fsSL -o /dev/null -w '%{url_effective}' "$repo/releases/latest")"
+version="${release##*/}"
+curl -fLO "$repo/releases/download/$version/xhs-cli_${version}_amd64.deb"
+sudo apt install "./xhs-cli_${version}_amd64.deb"
 xhs-cli --version
 xhs-cli --help
 ```
-
-The Linux DEB currently targets x86-64.
 
 ## CLI and GUI
 
@@ -62,7 +55,7 @@ Start with `xhs-cli --help`. Use `xhs-cli login` to sign in, `xhs-cli whoami` to
 
 ## Agent skill and MCP
 
-Install the CLI first. In your Codex project run `gh skill install sitekeeply/xhs-cli skills/xhs-cli --agent codex --scope project`. To pin a version, add `--pin 0.0.1`. See [SKILLS.md](SKILLS.md). For MCP, configure `xhs-mcp` as a stdio command; it does not require a background service.
+Install the CLI first. In your Codex project run `gh skill install sitekeeply/xhs-cli skills/xhs-cli --agent codex --scope project`. To pin a version, add `--pin <release-tag>`. See [SKILLS.md](SKILLS.md). For MCP, configure `xhs-mcp` as a stdio command; it does not require a background service.
 
 ## Releases
 
