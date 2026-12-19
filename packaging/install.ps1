@@ -1,7 +1,9 @@
 # xhs-cli Windows installer (PowerShell, run as Administrator for service)
 $ErrorActionPreference = "Stop"
-$Prefix = "$env:ProgramFiles\xhs-cli"
 $Src = Split-Path -Parent $MyInvocation.MyCommand.Path
+# MSI 装到 Program Files (x86)，以脚本所在目录为准，避免路径对不上
+$Prefix = if (Test-Path "$Src\xhs.py") { $Src } else { "$env:ProgramFiles\xhs-cli" }
+Start-Transcript -Path "$Prefix\install.log" -Append | Out-Null
 New-Item -ItemType Directory -Force -Path $Prefix | Out-Null
 Copy-Item "$Src\xhs.py","$Src\mcp_server.py","$Src\xhs_gui.py","$Src\requirements.txt" $Prefix -Force
 if (-not (Test-Path "$Prefix\.venv\Scripts\python.exe")) {
