@@ -12,8 +12,14 @@ if not PY.exists():
 CLI = BASE / "xhs.py"
 QR = BASE / "qr-element.png"
 
+EXE = BASE / "xhs-cli.exe"
+def cli_cmd(*args):
+    if EXE.exists():
+        return [str(EXE), *args]
+    return [str(PY), str(CLI), *args]
+
 def run_cli(*args, timeout=120):
-    p = subprocess.run([str(PY), str(CLI), *args], capture_output=True,
+    p = subprocess.run(cli_cmd(*args), capture_output=True,
                        text=True, timeout=timeout, cwd=str(BASE))
     return (p.stdout or p.stderr).strip()
 
@@ -69,7 +75,7 @@ class App(tk.Tk):
     def login(self):
         self.log("正在生成二维码，用小红书扫码并在手机确认…")
         def job():
-            proc = subprocess.Popen([str(PY), str(CLI), "login"], cwd=str(BASE),
+            proc = subprocess.Popen(cli_cmd("login"), cwd=str(BASE),
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             shown = False
             for _ in range(120):

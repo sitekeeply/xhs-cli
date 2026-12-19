@@ -7,7 +7,19 @@ Start-Transcript -Path "$Prefix\install.log" -Append | Out-Null
 New-Item -ItemType Directory -Force -Path $Prefix | Out-Null
 Copy-Item "$Src\xhs.py","$Src\mcp_server.py","$Src\xhs_gui.py","$Src\requirements.txt" $Prefix -Force
 if (-not (Test-Path "$Prefix\.venv\Scripts\python.exe")) {
-  python -m venv "$Prefix\.venv"
+  # SYSTEM 账号 PATH 里可能没有 python，逐个找
+  $Python = $null
+  foreach ($Cand in @("py", "python", "python3")) {
+    $Found = Get-Command $Cand -ErrorAction SilentlyContinue
+    if ($Found -and $Found.Source -notlike "*WindowsApps*") { $Python = $Found.Source; break }
+  }
+  if (-not $Python) {
+    $Python = Get-ChildItem "C:\Program Files\Python3*\python.exe","C:\Users\*\AppData\Local\Programs\Python\Python3*\python.exe" -ErrorAction SilentlyContinue |
+      Select-Object -First 1 -ExpandProperty FullName
+  }
+  if (-not $Python) { throw "未找到 Python，请先安装 Python 3.10+ 并勾选 Add to PATH" }
+  Write-Host "Using Python: $Python"
+  & $Python -m venv "$Prefix\.venv"
 }
 & "$Prefix\.venv\Scripts\pip.exe" install -q -r "$Prefix\requirements.txt"
 & "$Prefix\.venv\Scripts\playwright.exe" install --only-shell chromium

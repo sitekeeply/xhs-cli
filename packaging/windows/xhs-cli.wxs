@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="xhs-cli" Language="1033" Version="0.2.0"
+  <Product Id="*" Name="xhs-cli" Language="1033" Version="0.2.5"
            Manufacturer="sitekeeply" UpgradeCode="8f4c2a10-3b6d-4e5f-9a1c-2d7e6f5a4b3c">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"/>
     <MajorUpgrade DowngradeErrorMessage="A newer version is already installed."/>
@@ -20,6 +20,11 @@
         <File Id="install_ps1" Source="install.ps1"/>
         <File Id="setup_service" Source="setup-service.ps1"/>
         <File Id="setup_bat" Source="setup.bat"/>
+        <File Id="cli_cmd" Source="xhs-cli.cmd"/>
+        <File Id="gui_cmd" Source="xhs-cli-gui.cmd"/>
+        <File Id="install_bat" Source="install.bat"/>
+        <File Id="shortcut_vbs" Source="make-shortcut.vbs"/>
+        <File Id="setup_env" Source="setup_env.py"/>
         </Component>
     </DirectoryRef>
     <!-- 安装后建 venv + 装依赖 + 命令 shim -->

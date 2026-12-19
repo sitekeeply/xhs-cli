@@ -23,9 +23,20 @@ async def context(pw, headless=True):
     exe = os.environ.get("XHS_BROWSER_EXE")
     if exe:
         kw["executable_path"] = exe
-    return await engine.launch_persistent_context(
-        str(PROFILE), headless=headless, user_agent=UA,
-        viewport={"width": 1280, "height": 900}, locale="zh-CN", **kw)
+    try:
+        return await engine.launch_persistent_context(
+            str(PROFILE), headless=headless, user_agent=UA,
+            viewport={"width": 1280, "height": 900}, locale="zh-CN", **kw)
+    except Exception as e:
+        if "Executable doesn't exist" not in str(e) and "playwright install" not in str(e):
+            raise
+        # 首次运行自动下载 Chromium（打包版不依赖系统 Python）
+        import subprocess, sys
+        print("首次运行，下载 Chromium…", flush=True)
+        subprocess.run([sys.executable, "-m", "playwright", "install", "--only-shell", "chromium"], check=False)
+        return await engine.launch_persistent_context(
+            str(PROFILE), headless=headless, user_agent=UA,
+            viewport={"width": 1280, "height": 900}, locale="zh-CN", **kw)
 
 def render_qr_terminal(path, width=44):
     """解码二维码内容后按模块精确重画到终端，可直接用手机扫。"""
