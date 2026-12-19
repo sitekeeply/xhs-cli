@@ -60,3 +60,16 @@ Install the CLI first. In your Codex project run `gh skill install sitekeeply/xh
 ## Releases
 
 A PR merged into `main` triggers a SemVer release. With no label, bump patch (for example, `1.0.0 → 1.0.1`). Use `release:minor` for a minor bump (`1.0.1 → 1.1.0`) or `release:major` for a major bump (`1.1.0 → 2.0.0`). Do not apply both labels. Direct pushes do not publish; a manual run from `main` uses the merged PR labels when available, otherwise it bumps patch. Only after platform tests, packaging, and smoke tests pass does the workflow publish the matching tag and GitHub Release for that exact commit. No release branch is created.
+
+### Optional background MCP service
+
+Run the installed `xhs-mcp service start` to keep MCP running after closing the terminal. Agent Streamable HTTP URL: `http://<host-ip>:18060/mcp`. The default bind is `0.0.0.0`; anyone who can reach the port can invoke tools. Do not expose it to the public Internet.
+
+```sh
+xhs-mcp service status
+xhs-mcp service restart
+xhs-mcp service stop
+xhs-mcp service start --host 127.0.0.1 --port 18060
+```
+
+Pass the same `--port` to status, stop or restart if customized; specify `--host` again on restart. This does not auto-start at boot.

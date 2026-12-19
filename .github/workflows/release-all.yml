@@ -73,9 +73,23 @@ jobs:
           sudo apt-get install -y --no-install-recommends "${debs[0]}"
           file -L /usr/bin/xhs-cli | grep ELF
           mkdir -p "$RUNNER_TEMP/cli-only-path"
+          mcp_test_python="$(command -v python)"
           export PATH="$RUNNER_TEMP/cli-only-path"
           /usr/bin/xhs-cli --version
           /usr/bin/xhs-cli --help
+          MCP_TEST_BINARY=/usr/bin/xhs-mcp "$mcp_test_python" -m unittest discover -s tests -p test_local_mcp.py -v
+      - if: runner.os == 'macOS'
+        name: Verify background MCP from the prebuilt macOS package
+        shell: bash
+        run: |
+          shopt -s nullglob
+          archives=("$PWD"/dist/*-macos-*.tar.gz)
+          test "${#archives[@]}" = 1
+          directory="$(mktemp -d "$RUNNER_TEMP/mcp-package.XXXXXX")"
+          tar -xzf "${archives[0]}" -C "$directory"
+          binary="$(find "$directory" -type f -name xhs-mcp -print -quit)"
+          test -x "$binary"
+          MCP_TEST_BINARY="$binary" python -m unittest discover -s tests -p test_local_mcp.py -v
       - if: matrix.target == 'windows-x64'
         name: Install MSI and verify both shells and its GUI shortcut
         run: pwsh -NoProfile -File packaging/test-msi.ps1 -Name xhs-cli
