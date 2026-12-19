@@ -22,7 +22,7 @@ try {
  foreach($opt in '--version','--help'){
   cmd.exe /d /c "$Name $opt"
   if($LASTEXITCODE -ne 0){throw "CMD could not run $Name $opt"}
-  powershell.exe -NoProfile -NonInteractive -Command "$Name $opt"
+  & (Join-Path $env:SystemRoot "System32/WindowsPowerShell/v1.0/powershell.exe") -NoProfile -NonInteractive -Command "$Name $opt"
   if($LASTEXITCODE -ne 0){throw "PowerShell could not run $Name $opt"}
  }
  $candidates=@(
