@@ -27,13 +27,13 @@ xhs-cli --help
 
 ```bash
 brew tap sitekeeply/tap
-brew trust --formula sitekeeply/tap/xhs-cli-binary
-brew install sitekeeply/tap/xhs-cli-binary
+brew trust --cask sitekeeply/tap/xhs-cli-binary
+brew install --cask sitekeeply/tap/xhs-cli-binary
 xhs-cli --version
 xhs-cli --help
 ```
 
-新的 `xhs-cli-binary` 公式安装的命令仍叫 `xhs-cli`。旧版 `xhs-cli` 公式及后台服务不受影响；新旧公式不能同时链接同名命令。
+新的 `xhs-cli-binary` Cask安装的命令仍叫 `xhs-cli`。旧版 `xhs-cli` 公式及后台服务不受影响；新 Cask 和旧公式不能同时链接同名命令。
 
 ### Linux · Debian / Ubuntu (APT)
 

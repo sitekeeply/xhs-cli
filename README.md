@@ -27,13 +27,13 @@ The public tap selects your architecture and verifies the prebuilt archive. No C
 
 ```bash
 brew tap sitekeeply/tap
-brew trust --formula sitekeeply/tap/xhs-cli-binary
-brew install sitekeeply/tap/xhs-cli-binary
+brew trust --cask sitekeeply/tap/xhs-cli-binary
+brew install --cask sitekeeply/tap/xhs-cli-binary
 xhs-cli --version
 xhs-cli --help
 ```
 
-The new `xhs-cli-binary` formula still installs the `xhs-cli` command. It does not alter the legacy formula or its service. The two formulas cannot both link the same commands.
+The new `xhs-cli-binary` cask still installs the `xhs-cli` command. It does not alter the legacy formula or its service. The cask and the old formula cannot both link the same commands.
 
 ### Linux · Debian / Ubuntu (APT)
 
