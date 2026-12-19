@@ -40,6 +40,15 @@ try {
  )
  $link=$candidates | Where-Object {Test-Path -LiteralPath $_ -PathType Leaf} | Select-Object -First 1
  if(!$link){throw 'MSI desktop shortcut missing'}
+ $installer=New-Object -ComObject WindowsInstaller.Installer
+ $database=$installer.OpenDatabase($package,0)
+ $view=$database.OpenView('SELECT `Icon_`, `IconIndex` FROM `Shortcut`')
+ $view.Execute()
+ $row=$view.Fetch()
+ if(!$row -or $row.StringData(1) -ne 'XhsShortcutIcon.exe' -or $row.IntegerData(2) -ne 0){throw 'MSI shortcut icon was not explicitly packaged'}
+ $shellLink=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
+ $iconPath=[Environment]::ExpandEnvironmentVariables(($shellLink.IconLocation -replace ',\s*-?\d+$','').Trim([char]34))
+ if(!$iconPath -or !(Test-Path -LiteralPath $iconPath -PathType Leaf)){throw 'Desktop shortcut does not resolve the real icon file'}
  Start-Process -FilePath $link -WindowStyle Hidden
  $seen=$false
  for($i=0;$i -lt 40;$i++){

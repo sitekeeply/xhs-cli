@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """xhs — 小红书只读 CLI：扫码登录、关键词搜索、查看笔记。无发布/互动功能。"""
-import argparse, asyncio, json, os, sys
+import argparse, asyncio, json, os, re, sys, time
 from pathlib import Path
 from urllib.parse import urlparse
 
 BASE = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).parent
 PROFILE = Path(os.environ.get("XHS_PROFILE", Path.home() / ".xhs-cli" / "profile"))  # 登录态，勿外传
 PROFILE.mkdir(parents=True, exist_ok=True)
-QR_PNG = PROFILE.parent / "login-qr.png"
+QR_PNG = Path(os.environ.get("XHS_QR_PATH", PROFILE.parent / "login-qr.png"))
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
@@ -101,51 +101,93 @@ def _draw_grid(grid):
         lines.append(row + "\033[0m")
     print("\n".join(lines), flush=True)
 
+async def _login_confirmed(page):
+    # Require a rendered signed-in self link; a blank/error page is not success.
+    own_profile = page.locator('a[href*="/user/profile/"]').filter(
+        has_text=re.compile(r"^\s*我\s*$"))
+    return await own_profile.first.is_visible()
+
+async def _visible_login_qr(page):
+    for selector in (".qrcode-img", "img[class*=qrcode]", ".login-container canvas",
+                     "[class*=login] canvas", "[class*=login] img[alt*=二维码]"):
+        el = page.locator(selector).first
+        if await el.is_visible():
+            return el
+    return None
+
 async def cmd_login(args):
     from playwright.async_api import async_playwright
+    cancel_path = os.environ.get("XHS_LOGIN_CANCEL")
+    gui = args.gui
+    print("正在打开小红书官方登录页…", flush=True)
     async with async_playwright() as pw:
-        ctx = await context(pw)
-        page = ctx.pages[0] if ctx.pages else await ctx.new_page()
-        await page.goto("https://www.xiaohongshu.com/explore", wait_until="domcontentloaded")
-        await page.wait_for_timeout(2500)
-        if await _page_logged_in(page):
-            print(json.dumps({"ok": True, "msg": "已是登录状态"}, ensure_ascii=False)); await ctx.close(); return
-        # 点登录，截二维码
         try:
-            await page.locator("text=登录").first.click(timeout=5000)
+            ctx = await asyncio.wait_for(context(pw), timeout=25)
         except Exception:
-            pass
-        # 阻塞等待扫码成功；二维码过期自动刷新重画，Ctrl+C 退出
-        print("用小红书扫码登录，等待中…（Ctrl+C 退出）", flush=True)
-        tick = 0
-        while True:
-            if tick % 10 == 0:  # 约每 30 秒刷新一次二维码
-                # 过期了先点刷新
-                try:
-                    if await page.locator("text=二维码已过期").count():
-                        await page.locator("text=点击刷新").first.click(timeout=3000)
-                        await page.wait_for_timeout(2000)
-                except Exception:
-                    pass
-                await page.wait_for_timeout(1500)
-                await page.screenshot(path=str(QR_PNG))
-                qr_el = None
-                for sel in [".qrcode-img", "img[class*=qrcode]", ".login-container img", "canvas"]:
-                    loc = page.locator(sel)
-                    if await loc.count():
-                        qr_el = loc.first; break
-                if qr_el is not None:
+            print("无法启动浏览器，请验证安装后重试。", flush=True)
+            return 1
+        try:
+            page = ctx.pages[0] if ctx.pages else await ctx.new_page()
+            try:
+                await page.goto("https://www.xiaohongshu.com/explore",
+                                wait_until="domcontentloaded", timeout=25000)
+            except Exception:
+                print("无法加载小红书登录页，请检查网络后重试。", flush=True)
+                return 1
+            if await _login_confirmed(page):
+                print("已是登录状态。", flush=True)
+                return 0
+            try:
+                await page.get_by_text("登录", exact=True).first.click(timeout=5000)
+            except Exception:
+                pass
+            print("登录页已打开，正在等待可用的二维码…", flush=True)
+            deadline = time.monotonic() + 180
+            first_qr_deadline = time.monotonic() + 30
+            previous = None
+            next_refresh = 0.0
+            QR_PNG.parent.mkdir(parents=True, exist_ok=True)
+            while time.monotonic() < deadline:
+                if cancel_path and Path(cancel_path).exists():
+                    print("已取消扫码登录。", flush=True)
+                    return 0
+                if await _login_confirmed(page):
+                    print("登录成功，登录态已保存。", flush=True)
+                    return 0
+                now = time.monotonic()
+                if now >= next_refresh:
+                    next_refresh = now + 2
                     try:
-                        await qr_el.screenshot(path=str(BASE / "qr-element.png"))
-                        render_qr_terminal(BASE / "qr-element.png")
-                    except Exception as e:
-                        print(f"(控制台二维码渲染失败: {e}，请看 {QR_PNG})", flush=True)
-            await page.wait_for_timeout(3000)
-            tick += 1
-            if await _page_logged_in(page):
-                print(json.dumps({"ok": True, "msg": "登录成功，登录态已保存"}, ensure_ascii=False), flush=True)
-                break
-        await ctx.close()
+                        expired = page.get_by_text("二维码已过期", exact=False).first
+                        if await expired.is_visible():
+                            refresh = page.get_by_text("点击刷新", exact=True).first
+                            if await refresh.is_visible():
+                                await refresh.click(timeout=1500)
+                        el = await _visible_login_qr(page)
+                        if el is not None:
+                            png = await el.screenshot(timeout=3000)
+                            if png != previous:
+                                tmp = QR_PNG.with_name(QR_PNG.name + ".tmp")
+                                tmp.write_bytes(png)
+                                tmp.replace(QR_PNG)
+                                print("二维码已更新，请用小红书 APP 扫码。", flush=True)
+                                if not gui:
+                                    render_qr_terminal(QR_PNG)
+                                previous = png
+                    except Exception:
+                        # A changing login page can detach its QR element; try again briefly.
+                        pass
+                if previous is None and now >= first_qr_deadline:
+                    print("登录页没有显示可用二维码，请在官方客户端确认网络或登录要求后重试。", flush=True)
+                    return 1
+                await asyncio.sleep(0.5)
+            print("等待扫码确认超时，点击扫码登录可重试。", flush=True)
+            return 1
+        finally:
+            try:
+                await asyncio.wait_for(ctx.close(), timeout=8)
+            except Exception:
+                pass
 
 async def _page_logged_in(page):
     # web_session cookie 游客也有，不能用它判断；看页面是否还有登录墙
@@ -286,7 +328,8 @@ def main():
     version_file = Path(__file__).with_name("VERSION")
     ap.add_argument("--version", action="version", version="xhs-cli " + version_file.read_text(encoding="ascii").strip())
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("login", help="扫码登录（二维码存 login-qr.png）")
+    login = sub.add_parser("login", help="扫码登录（二维码存 login-qr.png）")
+    login.add_argument("--gui", action="store_true", help=argparse.SUPPRESS)
     sub.add_parser("whoami", help="检查登录状态")
     s = sub.add_parser("search", help="关键词搜索笔记")
     s.add_argument("keyword"); s.add_argument("-n", "--limit", type=int, default=20)
@@ -296,7 +339,8 @@ def main():
     sub.add_parser("self-test", help="Run an offline browser check with a temporary profile")
     args = ap.parse_args()
     fn = {"login": cmd_login, "whoami": cmd_whoami, "search": cmd_search, "read": cmd_read, "self-test": smoke_browser}[args.cmd]
-    asyncio.run(fn(args))
+    result = asyncio.run(fn(args))
+    return result if isinstance(result, int) else 0
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

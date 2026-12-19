@@ -31,3 +31,25 @@ jobs:
           python xhs.py --version
           python xhs.py --help
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python mcp_server.py | grep xhs_search
+  windows-package:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Exercise desktop login with an offline QR fixture
+        run: python -m unittest discover -s tests -v
+      - run: python -m pip install -r requirements.txt pyinstaller
+      - run: python packaging/build_native.py --target windows-x64
+      - name: Verify installed GUI, icon and CLI using the MSI
+        run: pwsh -NoProfile -File packaging/test-msi.ps1 -Name xhs-cli
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: xhs-candidate-windows-x64
+          path: dist/*.msi
+          if-no-files-found: error
