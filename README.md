@@ -59,4 +59,4 @@ Install the CLI first. In your Codex project run `gh skill install sitekeeply/xh
 
 ## Releases
 
-Open a PR against `main`. A merged PR triggers GitHub Actions: test, build and smoke-test packages, then publish the GitHub Release and its matching tag for the tested commit. Failed builds publish neither. No release branch is created.
+A PR merged into `main` triggers a SemVer release. With no label, bump patch (for example, `1.0.0 → 1.0.1`). Use `release:minor` for a minor bump (`1.0.1 → 1.1.0`) or `release:major` for a major bump (`1.1.0 → 2.0.0`). Do not apply both labels. Direct pushes do not publish; a manual run from `main` uses the merged PR labels when available, otherwise it bumps patch. Only after platform tests, packaging, and smoke tests pass does the workflow publish the matching tag and GitHub Release for that exact commit. No release branch is created.

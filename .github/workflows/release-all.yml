@@ -1,36 +1,41 @@
 name: Release CLI
 
 on:
-  pull_request_target:
-    types: [closed]
+  push:
     branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: cli-release-main
   queue: max
 
 env:
-  RELEASE_SOURCE: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+  RELEASE_SOURCE: ${{ github.sha }}
 
 jobs:
   prepare:
-    if: (github.event_name == 'pull_request_target' && github.event.pull_request.merged == true) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.plan.outputs.version }}
+      bump: ${{ steps.plan.outputs.bump }}
+      eligible: ${{ steps.plan.outputs.eligible }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ env.RELEASE_SOURCE }}
       - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 packaging/release_version.py prepare
 
   build:
     needs: prepare
+    if: needs.prepare.outputs.eligible == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -55,6 +60,7 @@ jobs:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         run: python -c "import os; from pathlib import Path; Path('VERSION').write_text(os.environ['RELEASE_VERSION'] + chr(10), encoding='ascii')"
       - run: python -m pip install -r requirements.txt pyinstaller
+      - run: python -m unittest discover -s tests -v
       - run: python -m compileall -q xhs.py xhs_gui.py mcp_server.py
       - run: python packaging/build_native.py --target ${{ matrix.target }}
       - if: runner.os == 'Linux'
@@ -104,4 +110,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_BUMP: ${{ needs.prepare.outputs.bump }}
         run: python3 packaging/release_version.py publish
