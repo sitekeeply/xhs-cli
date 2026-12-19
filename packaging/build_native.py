@@ -25,6 +25,11 @@ with tempfile.TemporaryDirectory(prefix='xhs-cli-build-') as work:
     exe=stage/('xhs-cli'+ext)
     subprocess.run([exe,'--help'],env=env,check=True,timeout=60)
     subprocess.run([exe,'--version'],env=env,check=True,timeout=60)
+    smoke_env=dict(env)
+    smoke_env.pop('PLAYWRIGHT_BROWSERS_PATH',None)
+    for key in ('XHS_BROWSER','XHS_BROWSER_EXE','HTTPS_PROXY','https_proxy'):
+        smoke_env.pop(key,None)
+    subprocess.run([exe,'self-test'],env=smoke_env,check=True,timeout=120)
     response=subprocess.check_output([stage/('xhs-mcp'+ext)],input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',env=env,text=True,timeout=60)
     assert 'xhs_search' in response and 'xhs_read' in response
     shutil.copy2(root/'README.md',stage/'README.md')

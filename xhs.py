@@ -24,7 +24,7 @@ async def context(pw, headless=True):
     if not exe:
         # 打包版自带 Chromium：./chromium/**/headless_shell|chrome|Chromium
         for cand in (BASE / "chromium").rglob("*"):
-            if cand.is_file() and cand.name in ("headless_shell", "headless_shell.exe", "chrome", "chrome.exe", "Chromium"):
+            if cand.is_file() and cand.name in ("chrome-headless-shell", "chrome-headless-shell.exe", "headless_shell", "headless_shell.exe", "chrome", "chrome.exe", "Chromium"):
                 exe = str(cand); break
     if exe:
         kw["executable_path"] = exe
@@ -36,7 +36,9 @@ async def context(pw, headless=True):
         if "Executable doesn't exist" not in str(e) and "playwright install" not in str(e):
             raise
         # 首次运行自动下载 Chromium（打包版不依赖系统 Python）
-        import subprocess, sys
+        if getattr(sys, "frozen", False):
+            raise RuntimeError("Packaged Chromium is unavailable; reinstall the complete archive") from e
+        import subprocess
         print("首次运行，下载 Chromium…", flush=True)
         subprocess.run([sys.executable, "-m", "playwright", "install", "--only-shell", "chromium"], check=False)
         return await engine.launch_persistent_context(
@@ -260,6 +262,22 @@ async def cmd_read(args):
         print(json.dumps({"ok": True, "url": url, **data}, ensure_ascii=False, indent=1))
         await ctx.close()
 
+async def smoke_browser(_args):
+    import tempfile
+    from playwright.async_api import async_playwright
+    global PROFILE
+    with tempfile.TemporaryDirectory(prefix="xhs-offline-") as home:
+        PROFILE = Path(home)
+        async with async_playwright() as pw:
+            ctx = await context(pw)
+            try:
+                page = ctx.pages[0] if ctx.pages else await ctx.new_page()
+                await page.set_content("<title>offline check</title>")
+                if await page.title() != "offline check":
+                    raise RuntimeError("Bundled browser did not render fixture")
+            finally:
+                await ctx.close()
+
 def main():
     ap = argparse.ArgumentParser(prog="xhs", description="小红书只读 CLI（搜索/查看，无发布）")
     version_file = Path(__file__).with_name("VERSION")
@@ -272,8 +290,9 @@ def main():
     s.add_argument("--scroll", type=int, default=2, help="滚动加载次数")
     r = sub.add_parser("read", help="查看笔记详情")
     r.add_argument("url")
+    sub.add_parser("self-test", help="Run an offline browser check with a temporary profile")
     args = ap.parse_args()
-    fn = {"login": cmd_login, "whoami": cmd_whoami, "search": cmd_search, "read": cmd_read}[args.cmd]
+    fn = {"login": cmd_login, "whoami": cmd_whoami, "search": cmd_search, "read": cmd_read, "self-test": smoke_browser}[args.cmd]
     asyncio.run(fn(args))
 
 if __name__ == "__main__":
