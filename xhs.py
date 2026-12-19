@@ -176,10 +176,32 @@ async def cmd_search(args):
           });
           return out;
         }""")
+        # 从页面状态里取每条笔记的 xsec_token，拼完整链接并缓存，read 只给 id 即可
+        tokens = await page.evaluate("""() => {
+          const map = {};
+          try {
+            const feeds = window.__INITIAL_STATE__.search.feeds._rawValue || [];
+            feeds.forEach(f => { if (f.id && f.xsecToken) map[f.id] = f.xsecToken; });
+          } catch (e) {}
+          return map;
+        }""")
         seen, uniq = set(), []
         for it in items:
+            nid = it["url"].rstrip("/").split("/")[-1].split("?")[0]
+            it["id"] = nid
+            if nid in tokens:
+                it["xsec_token"] = tokens[nid]
+                it["url"] = (f"https://www.xiaohongshu.com/explore/{nid}"
+                             f"?xsec_token={tokens[nid]}&xsec_source=pc_search")
             if it["url"] not in seen:
                 seen.add(it["url"]); uniq.append(it)
+        cache = PROFILE.parent / "tokens.json"
+        old = {}
+        if cache.exists():
+            try: old = json.loads(cache.read_text())
+            except Exception: old = {}
+        old.update(tokens)
+        cache.write_text(json.dumps(old))
         print(json.dumps({"ok": True, "keyword": args.keyword,
                           "count": len(uniq[:args.limit]), "notes": uniq[:args.limit]},
                          ensure_ascii=False, indent=1))
@@ -187,10 +209,23 @@ async def cmd_search(args):
 
 async def cmd_read(args):
     from playwright.async_api import async_playwright
+    # 只给笔记 id 也行：token 从 search 缓存里取；完整链接原样用
+    if args.url.startswith("http"):
+        url = args.url
+    else:
+        nid = args.url.strip()
+        token = None
+        cache = PROFILE.parent / "tokens.json"
+        if cache.exists():
+            try: token = json.loads(cache.read_text()).get(nid)
+            except Exception: pass
+        url = f"https://www.xiaohongshu.com/explore/{nid}"
+        if token:
+            url += f"?xsec_token={token}&xsec_source=pc_search"
     async with async_playwright() as pw:
         ctx = await context(pw)
         page = ctx.pages[0] if ctx.pages else await ctx.new_page()
-        await page.goto(args.url, wait_until="domcontentloaded")
+        await page.goto(url, wait_until="domcontentloaded")
         await page.wait_for_timeout(3500)
         data = await page.evaluate("""() => {
           const t = s => document.querySelector(s)?.innerText?.trim() || null;
@@ -206,7 +241,7 @@ async def cmd_read(args):
                   comments_count: t('.chat-wrapper .count'),
                   images: imgs, comments};
         }""")
-        print(json.dumps({"ok": True, "url": args.url, **data}, ensure_ascii=False, indent=1))
+        print(json.dumps({"ok": True, "url": url, **data}, ensure_ascii=False, indent=1))
         await ctx.close()
 
 def main():
