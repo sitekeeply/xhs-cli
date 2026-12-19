@@ -1,0 +1,94 @@
+name: Release CLI
+
+on:
+  pull_request_target:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-release-main
+  queue: max
+
+env:
+  RELEASE_SOURCE: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+
+jobs:
+  prepare:
+    if: (github.event_name == 'pull_request_target' && github.event.pull_request.merged == true) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.RELEASE_SOURCE }}
+      - id: plan
+        run: python3 packaging/release_version.py prepare
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04, target: linux-x64, arch: x64}
+          - {os: macos-15-intel, target: macos-x64, arch: x64}
+          - {os: macos-15, target: macos-arm64, arch: arm64}
+          - {os: windows-2025, target: windows-x64, arch: x64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.RELEASE_SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+          architecture: ${{ matrix.arch }}
+      - name: Set the release version
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: python -c "import os; from pathlib import Path; Path('VERSION').write_text(os.environ['RELEASE_VERSION'] + chr(10), encoding='ascii')"
+      - run: python -m pip install -r requirements.txt pyinstaller
+      - run: python -m compileall -q xhs.py xhs_gui.py mcp_server.py
+      - run: python packaging/build_native.py --target ${{ matrix.target }}
+      - if: matrix.target == 'windows-x64'
+        name: Install MSI and verify both shells and its GUI shortcut
+        run: pwsh -NoProfile -File packaging/test-msi.ps1 -Name xhs-cli
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: cli-${{ matrix.target }}
+          path: dist/xhs-cli*
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.RELEASE_SOURCE }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: cli-*
+          merge-multiple: true
+          path: release
+      - name: Checksum assets
+        shell: bash
+        working-directory: release
+        run: |
+          sha256sum -- xhs-cli* > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - name: Publish tag and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: python3 packaging/release_version.py publish
