@@ -61,12 +61,3 @@ def build_msi(stage, version, work, output):
     make_source(stage, version, source)
     subprocess.run([wix("candle"), "-nologo", "-arch", "x64", "-out", obj, source], check=True)
     subprocess.run([wix("light"), "-nologo", "-spdb", "-out", output, obj], check=True)
-    extract = work/"msi-extracted"
-    subprocess.run(["msiexec.exe", "/a", output, "/qn", f"TARGETDIR={extract}"], check=True)
-    native_cli, = extract.rglob("xhs-cli.exe")
-    for name in ("xhs-cli-gui.exe","xhs-mcp.exe","xhs-cli.ico"):
-        if not native_cli.with_name(name).is_file():
-            raise RuntimeError("Missing MSI payload: "+name)
-    if not (native_cli.parent/"chromium").is_dir():
-        raise RuntimeError("Missing bundled Chromium in MSI")
-    return native_cli

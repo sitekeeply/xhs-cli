@@ -7,8 +7,17 @@ $exe=Join-Path $env:ProgramFiles "$Name/$Name.exe"
 $gui=Join-Path $env:ProgramFiles "$Name/$Name-gui.exe"
 if(Test-Path -LiteralPath $exe){throw "Installer acceptance expects a clean Windows runner"}
 function Invoke-Msi([string]$Verb) {
- $p=Start-Process -FilePath msiexec.exe -ArgumentList @($Verb, ('"'+$package+'"'), '/qn', '/norestart') -PassThru -Wait -WindowStyle Hidden
- if($p.ExitCode -notin 0,3010){throw "MSI $Verb failed with exit $($p.ExitCode)"}
+ $log=Join-Path $env:RUNNER_TEMP ("$Name-msi-"+$Verb.Substring(1)+".log")
+ $p=Start-Process -FilePath msiexec.exe -ArgumentList @($Verb, ('"'+$package+'"'), '/qn', '/norestart', '/L*v', ('"'+$log+'"')) -PassThru -WindowStyle Hidden
+ if(!$p.WaitForExit(90000)){
+  Stop-Process -Id $p.Id -Force
+  if(Test-Path -LiteralPath $log){Get-Content -LiteralPath $log -Tail 40}
+  throw "MSI $Verb timed out"
+ }
+ if($p.ExitCode -notin 0,3010){
+  if(Test-Path -LiteralPath $log){Get-Content -LiteralPath $log -Tail 40}
+  throw "MSI $Verb failed with exit $($p.ExitCode)"
+ }
 }
 try {
  Invoke-Msi '/i'

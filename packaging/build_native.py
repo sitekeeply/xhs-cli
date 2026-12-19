@@ -58,9 +58,7 @@ with tempfile.TemporaryDirectory(prefix='xhs-cli-build-') as work:
         shutil.make_archive(str(output),'zip',stage.parent,stage.name)
         from build_msi import build_msi
         msi=dist/f'xhs-cli-{ver}-x64.msi'
-        native=build_msi(stage,ver,work,msi)
-        for opt in ('--version','--help'):
-            subprocess.run([native,opt],env=dict(smoke_env,PATH=str(native.parent)),check=True,timeout=60)
+        build_msi(stage,ver,work,msi)
     else:
         subprocess.run(['tar','-czf',str(output)+'.tar.gz','-C',work,stage.name],check=True)
     if system=='linux':
