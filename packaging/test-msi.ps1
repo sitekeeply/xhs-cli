@@ -1,5 +1,5 @@
 param([Parameter(Mandatory=$true)][string]$Name)
-$mcpTestPython=(Get-Command python -CommandType Application).Source
+$mcpTestPython=(Get-Command python -CommandType Application | Select-Object -First 1).Source
 $ErrorActionPreference='Stop'
 $packages=@(Get-ChildItem -LiteralPath dist -File -Filter "$Name-*-x64.msi")
 if($packages.Count -ne 1){throw "Expected exactly one MSI"}
