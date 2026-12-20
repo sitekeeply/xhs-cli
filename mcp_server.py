@@ -13,13 +13,13 @@ else:
     CLI_ARGS = [sys.executable, str((BASE / "xhs.py").resolve())]
 
 TOOLS = [
-    {"name": "xhs_search", "description": "按关键词搜索小红书笔记，返回标题/作者/点赞/链接（只读，需先 xhs login）",
+    {"name": "xhs_search", "description": "按关键词搜索小红书笔记，返回标题/作者/点赞/链接（只读，需先用 xhs-cli login 登录）",
      "inputSchema": {"type": "object", "properties": {
-         "keyword": {"type": "string"}, "limit": {"type": "integer", "default": 20}},
+         "keyword": {"type": "string", "description": "用于搜索小红书笔记的关键词。"}, "limit": {"type": "integer", "default": 20, "description": "最多返回多少条笔记，默认 20 条。"}},
          "required": ["keyword"]}},
     {"name": "xhs_read", "description": "查看一篇小红书笔记的正文、图片、点赞收藏与评论（只读）",
-     "inputSchema": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}},
-    {"name": "xhs_whoami", "description": "检查小红书登录状态",
+     "inputSchema": {"type": "object", "properties": {"url": {"type": "string", "description": "单篇小红书笔记链接；优先使用搜索结果原链接并保留查询参数。"}}, "required": ["url"]}},
+    {"name": "xhs_whoami", "description": "检查现有小红书登录状态，不会发起登录",
      "inputSchema": {"type": "object", "properties": {}}},
 ]
 
