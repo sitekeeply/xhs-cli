@@ -47,6 +47,24 @@ class HttpPostTests(unittest.TestCase):
                     self.assertEqual(json.loads(result["content"][0]["text"])["code"], "invalid_image")
             self.assertEqual(run.call_count, 1)
 
+    def test_media_instructions_and_private_preview(self):
+        spec = next(t for t in mcp.handle({"method": "tools/list"})["tools"] if t["name"] == "xhs_post")
+        props = spec["inputSchema"]["properties"]
+        self.assertEqual(props["private"]["default"], False)
+        error = mcp.handle(self.request(images=["missing.jpg"]))
+        for message in (spec["description"], props["images"]["description"], error["content"][0]["text"]):
+            self.assertIn("~/xhs-media/", message)
+            self.assertIn("XHS_HTTP_MEDIA_DIR", message)
+            self.assertIn("cover.jpg", message)
+            self.assertNotIn(str(self.folder), message)
+
+        with patch.object(mcp, "run_cli", return_value='{"ok":true,"status":"preview"}') as run:
+            for invalid in ("true", 1, None, []):
+                self.assertTrue(mcp.handle(self.request(private=invalid, confirm=True))["isError"])
+            run.assert_not_called()
+            mcp.handle(self.request(private=True))
+            run.assert_called_once_with("post", "--title=Fixture", "--content=--confirm", "--private")
+
     def test_symlink_outside_media_is_rejected(self):
         relative = "alias.jpg"
         try:

@@ -82,6 +82,8 @@ xhs-cli reply-message "会话ID" --content "周六可以。"
 
 发帖使用创作服务平台的登录账号。如果提示登录，请用 `xhs-cli login --creator` 扫码并确认账号。可重复指定 `--image`，支持本地 JPG、PNG、WebP。省略时调用网页“文字配图”制作标题封面，账号未开放该功能时请提供图片。确认后图片可能在最终提交前上传到平台。`submitted` 表示平台显示提交成功，审核状态以平台为准。
 
+仅自己可见的笔记请在预览和提交时都加 `--private`（MCP 用 `"private": true`）。工具会在提交前核对页面的可见范围，无法确认就停止。省略时沿用页面设置，可能公开发布。正文支持多段落、空行和 `#话题` 原文，工具不会自动选中候选话题。
+
 同一浏览器配置下，两次提交至少间隔 30 秒，24 小时内拦截向同一目标重复提交相同内容的尝试。提交记录仅保留时间和摘要。这些是本地保护设置，不能保证账号免受限制。检测到验证提示、限流或账号限制会停止。收到 `unconfirmed` 或超时请先在官方客户端查结果，工具不会自动重发。
 
 在运行机器上可用 `xhs-cli check-publish-page` 检查创作平台图文入口（需要已有创作平台登录）。它只确认或切换可操作的「上传图文」页签并统计下一步入口，不输入笔记、不上传、不点击发布，也不表示平台已经接受投稿。两个标签都可操作时将停止，不会任取一个。
@@ -92,7 +94,15 @@ xhs-cli reply-message "会话ID" --content "周六可以。"
 
 本机 stdio 提供 `xhs_profile`、`xhs_messages`、`xhs_post`、`xhs_reply_comment`、`xhs_reply_message`。发帖与回复默认预览，只有布尔值 `confirm=true` 才会提交。两种 HTTP 服务都提供原有的 `xhs_search`、`xhs_read`、`xhs_whoami`，并新增 **`xhs_post`**。**没有鉴权：任何能连上端口的设备都能用已登录账号发帖。** 仅限可信私有网络，不要暴露到公网。`confirm` 不是访问控制。
 
-通过 HTTP 预览：调用 `xhs_post`，传 `{"title":"示例","content":"草稿"}`；核对标题、正文和图片后，才加 JSON 布尔值 `"confirm": true` 提交一次。不传图片则生成标题封面。配图需预先放到**运行服务的机器**上，默认是服务账号的 `~/xhs-media/`（可在启动前设置 `XHS_HTTP_MEDIA_DIR`），然后传 `"images":["cover.jpg"]`。仅支持该目录内的 JPG、PNG、WebP，不读取客户端文件，也不负责传图。目录里只放允许发布的素材。资料、私信与回复仍只通过 stdio 提供。
+HTTP 配图要先复制到**服务主机**。默认使用服务账号的 `~/xhs-media/`，目录不存在时请先创建。启动前可用 `XHS_HTTP_MEDIA_DIR` 指定其他目录。只放允许发布的 JPG、PNG、WebP 文件。HTTP 不会从客户端上传图片，也不能读取目录外的文件。
+
+例如，将 `cover.jpg` 放入素材目录后，用以下参数调用 `xhs_post` 预览。
+
+```json
+{"title":"周末散步","content":"河边的晚霞\n\n#散步","images":["cover.jpg"],"private":true}
+```
+
+核对预览后，保留原参数并添加 `"confirm": true` 提交一次。省略 `images` 时使用文字配图。个人资料、私信与回复仍只通过 stdio 提供。
 
 ## 发布
 

@@ -50,8 +50,14 @@ class PostTrace:
                    "AttributeError", "ValueError", "TypeError", "OSError", "ActionError"}
         kind = name if name in allowed else "OtherError"
         reason = "timeout" if name == "TimeoutError" else "unknown"
-        if isinstance(exc, ActionError) and exc.code == "ambiguous_image_tab":
-            reason = "locator_not_unique"
+        if isinstance(exc, ActionError):
+            if exc.code in {"ambiguous_image_tab", "ambiguous_publish_button"}:
+                reason = "locator_not_unique"
+            elif exc.code in {"text_mismatch", "draft", "image_count", "visibility_mismatch",
+                              "publish_button_unavailable"}:
+                reason = exc.code
+            elif exc.code == "unavailable" and self.stage in {"generate_cover", "advance_cover"}:
+                reason = "cover_unavailable"
         if name in {"Error", "RuntimeError", "TargetClosedError"}:
             msg = str(cause)
             for fragment, label in (("strict mode violation", "locator_not_unique"),
@@ -89,6 +95,7 @@ def add_commands(sub):
     messages.add_argument("-n", "--limit", type=int, default=20, help="最多返回条数（1–100）")
     post = sub.add_parser("post", help="发布图文笔记（默认仅本地预览）")
     post.add_argument("--title", required=True, help="笔记标题")
+    post.add_argument("--private", action="store_true", help="设为仅自己可见，无法确认可见范围时停止")
     post.add_argument("--image", dest="images", action="append", default=[],
                       help="本地图片路径，可重复。省略时用「文字配图」生成标题封面")
     comment = sub.add_parser("reply-comment", help="回复笔记中的指定评论")
@@ -138,6 +145,8 @@ def prepare(args):
                 raise ActionError("invalid_image", "请提供存在的本地 JPG、PNG 或 WebP 图片。")
         target = {"title": args.title, "images": args.images,
                   "cover": "first_image" if args.images else "title_card"}
+        if getattr(args, "private", False):
+            target["private"] = True
     if not args.content.strip():
         raise ActionError("invalid_content", "正文或回复不能为空。")
     return {"action": args.cmd, **target, "content": args.content}
@@ -146,6 +155,8 @@ def prepare(args):
 def check_submission(profile, action, *, reserve=False):
     """Keep only timestamps and digests. A timeout must not cause a duplicate send."""
     fingerprint = action.copy()
+    # Changing visibility must not bypass duplicate protection.
+    fingerprint.pop("private", None)
     if action.get("images"):
         fingerprint["images"] = []
         for path in action["images"]:
@@ -249,15 +260,32 @@ async def comment_items(page):
     }))""")
 
 
-async def fill_empty(locator, content):
-    if await locator.evaluate("el => (el.value || el.innerText || '').trim()"):
+# Chromium's innerText inserts paragraph margins as extra line breaks. In the
+# creator editor each <p> represents ONE line, including empty placeholder rows.
+_READ_TEXT = r"""el => {
+  if (el.value != null) return el.value;
+  if (!el.matches('.tiptap, .ql-editor') || !el.childNodes.length ||
+      !Array.from(el.childNodes).every(n => n.nodeName === 'P')) return el.innerText;
+  return Array.from(el.children, p => {
+    const last = p.lastChild;
+    if (last?.nodeName === 'BR' && p.childNodes.length === 1) return '';
+    const text = p.innerText;
+    return last?.matches?.('br.ProseMirror-trailingBreak') ? text.replace(/\n$/, '') : text;
+  }).join('\n');
+}"""
+
+
+async def fill_empty(locator, content, *, generated_title=None):
+    existing = await locator.evaluate(_READ_TEXT)
+    # Only the freshly completed text-to-image flow can seed the body with its title.
+    if existing.strip() and existing != generated_title:
         raise ActionError("draft", "输入框中已有内容，已保留草稿并停止。")
     await locator.fill(content)
     await verify_text(locator, content)
 
 
 async def verify_text(locator, content):
-    actual = await locator.evaluate("el => el.value ?? el.innerText")
+    actual = await locator.evaluate(_READ_TEXT)
     if actual.strip().replace("\r\n", "\n") != content.strip().replace("\r\n", "\n"):
         raise ActionError("text_mismatch", "页面内容与输入不一致，已停止。")
 
@@ -393,13 +421,18 @@ _IMAGE_TAB = """() => Array.from(document.querySelectorAll('.header-tabs > .crea
 })"""
 
 
+def _on_publish_page(location):
+    return (location.scheme == "https" and location.netloc == "creator.xiaohongshu.com"
+            and location.path.rstrip("/") == "/publish/publish")
+
+
 async def _image_tab(page, deadline):
     while True:
         await check_page(page)
         location = urlparse(page.url)
         if location.path.startswith("/login"):
             raise ActionError("creator_login", "创作服务平台需要登录；请在官方创作平台登录。")
-        if location.scheme != "https" or location.netloc != "creator.xiaohongshu.com" or location.path.rstrip("/") != "/publish/publish":
+        if not _on_publish_page(location):
             raise ActionError("wrong_page", "未在创作平台的发布页，已停止。")
         # Keep the exact node from one snapshot; never use nth() on a moving list.
         choices = await page.evaluate_handle(_IMAGE_TAB)
@@ -450,6 +483,87 @@ async def inspect_publish_entry(page, trace=None):
             "title_card_choices": await page.locator('.text2image-content:visible').count()}
 
 
+async def _generate_cover(page, title, trace):
+    trace.mark("open_cover_editor")
+    await page.locator(".text2image-content:visible").click()
+    trace.mark("fill_cover_title")
+    cover = page.locator('.edit-text-item-container [contenteditable="true"]:visible')
+    await fill_empty(cover, title)
+    # The wrapper remains clickable while the inner label is still disabled.
+    trace.mark("generate_cover")
+    generate = page.locator(
+        '.edit-text-button:visible:not(.disabled, [disabled], [aria-disabled=true])'
+        ':not(:has(.edit-text-button-text.disabled))')
+    await wait_for(page, generate, "生成图片按钮未启用，请核对封面文字。")
+    await verify_text(cover, title)
+    await generate.click()
+    trace.mark("advance_cover")
+    next_step = page.locator(".image-editor-container:visible").get_by_text("下一步", exact=True)
+    await wait_for(page, next_step, "文字配图未生成，请指定 --image。", timeout=30)
+    await next_step.click()
+
+
+async def _select_private(page):
+    select = page.locator(".permission-card-select:visible")
+    if (await select.inner_text()).strip() != "仅自己可见":
+        await check_page(page)
+        await select.click()
+        await page.locator(".custom-option:visible").get_by_text("仅自己可见", exact=True).click()
+    private = select.filter(has_text=re.compile(r"^\s*仅自己可见\s*$"))
+    await wait_for(page, private, "未能设置仅自己可见，已停止。")
+    return select
+
+
+_PUBLISH_HOST = ('xhs-publish-btn[is-publish="true"][submit-text="发布"]'
+                 '[submit-disabled="false"][submit-loading="false"]')
+
+
+async def _click_publish_host(page, host, *, trial=False):
+    """Chromium exposes the closed shadow buttons to accessibility, not role locators."""
+    session = await page.context.new_cdp_session(page)
+    try:
+        root = (await session.send("DOM.getDocument", {"depth": 0}))["root"]
+        hosts = (await session.send("DOM.querySelectorAll", {
+            "nodeId": root["nodeId"], "selector": _PUBLISH_HOST}))["nodeIds"]
+        if len(hosts) != 1:
+            raise ActionError("ambiguous_publish_button", "无法唯一定位发布控件，已停止。")
+        buttons = (await session.send("Accessibility.queryAXTree", {
+            "nodeId": hosts[0], "role": "button", "accessibleName": "发布"}))["nodes"]
+        if len(buttons) > 1:
+            raise ActionError("ambiguous_publish_button", "找到多个发布按钮，已停止。")
+        if not buttons or buttons[0].get("ignored") or any(
+                p["name"] in ("disabled", "busy") and p["value"]["value"]
+                for p in buttons[0].get("properties", [])):
+            raise ActionError("publish_button_unavailable", "发布按钮不可用，已停止。")
+        node = buttons[0]["backendDOMNodeId"]
+        quad = (await session.send("DOM.getBoxModel", {"backendNodeId": node}))["model"]["border"]
+        x, y = round(sum(quad[::2]) / 4), round(sum(quad[1::2]) / 4)
+        # Playwright positions are relative to the padding box, not the border.
+        padding = (await session.send("DOM.getBoxModel", {"nodeId": hosts[0]}))["model"]["padding"]
+        hit = await session.send("DOM.getNodeForLocation", {"x": x, "y": y})
+        # The same host contains 暂存离开. Never guess a side or click through an overlay.
+        if (not padding[0] < x < padding[4] or not padding[1] < y < padding[5]
+                or hit["backendNodeId"] != node):
+            raise ActionError("publish_button_unavailable", "无法确认发布按钮位置，已停止。")
+        await host.click(position={"x": x - padding[0], "y": y - padding[1]}, trial=trial)
+    finally:
+        await session.detach()
+
+
+async def _publish_click(page):
+    button = page.get_by_role("button", name=re.compile(r"^发\s*布$"))
+    host = page.locator(_PUBLISH_HOST)
+    await button.or_(host).first.wait_for(state="visible")
+    ordinary = await button.count()
+    if ordinary + await host.count() != 1:
+        raise ActionError("ambiguous_publish_button", "无法唯一定位发布按钮，已停止。")
+    if ordinary:
+        await button.click(trial=True)
+        return button.click
+    await _click_publish_host(page, host, trial=True)
+    return lambda: _click_publish_host(page, host)
+
+
 async def publish(page, args, reserve, trace=None):
     trace = trace or PostTrace()
     await open_image_tab(page, trace)
@@ -459,17 +573,7 @@ async def publish(page, args, reserve, trace=None):
         await check_page(page)
         await upload.set_input_files(args.images)
     else:
-        trace.mark("open_cover_editor")
-        await page.locator(".text2image-content").click()
-        trace.mark("fill_cover_title")
-        cover = page.locator('.edit-text-item-container [contenteditable="true"]:visible').first
-        await fill_empty(cover, args.title)
-        trace.mark("generate_cover")
-        await page.locator(".edit-text-button").click()
-        trace.mark("advance_cover")
-        next_step = page.locator(".image-editor-container").get_by_text("下一步", exact=True)
-        await wait_for(page, next_step, "文字配图未生成，请指定 --image。", timeout=30)
-        await next_step.click()
+        await _generate_cover(page, args.title, trace)
     trace.mark("wait_title_editor")
     title = page.locator('input[placeholder*="标题"]:visible')
     body = page.locator('.tiptap[contenteditable=true]:visible, .ql-editor[contenteditable=true]:visible')
@@ -477,17 +581,31 @@ async def publish(page, args, reserve, trace=None):
     trace.mark("fill_title")
     await fill_empty(title, args.title)
     trace.mark("fill_body")
-    await fill_empty(body, args.content)
+    await fill_empty(body, args.content, generated_title=None if args.images else args.title)
+    # TipTap's topic picker can survive blur() and cover the visibility controls.
+    # Clicking the title dismisses it without choosing or changing a topic.
+    if "#" in args.content:
+        trace.mark("dismiss_topic_picker")
+        guide = page.locator(".feature-guide__close:visible")
+        if await guide.is_visible():
+            await guide.click()
+        await title.click()
+    else:
+        await body.blur()
+    visibility = None
+    if getattr(args, "private", False):
+        trace.mark("set_visibility")
+        visibility = await _select_private(page)
     trace.mark("locate_publish_button")
-    button = page.get_by_role("button", name=re.compile(r"^发\s*布$"))
-    await button.wait_for(state="visible")
-    await button.click(trial=True)
+    click = await _publish_click(page)
     trace.mark("verify_draft")
     await verify_text(title, args.title)
     await verify_text(body, args.content)
-    if not page.url.startswith(CREATOR + "/publish/publish"):
+    if visibility is not None and (await visibility.inner_text()).strip() != "仅自己可见":
+        raise ActionError("visibility_mismatch", "页面未保持仅自己可见，已停止。")
+    if not _on_publish_page(urlparse(page.url)):
         raise ActionError("wrong_page", "发布页已变化，已停止。")
-    if args.images and await page.locator(".img-preview-area .img-container").count() != len(args.images):
+    if await page.locator(".img-preview-area .img-container").count() != (len(args.images) or 1):
         raise ActionError("image_count", "页面上的图片数量与指定文件不一致，已停止。")
 
     async def receipt():
@@ -495,5 +613,5 @@ async def publish(page, args, reserve, trace=None):
                                 wait_until="domcontentloaded", timeout=30000)
         await check_page(page)
 
-    await submit(page, reserve, button.click, receipt, trace)
+    await submit(page, reserve, click, receipt, trace)
     return {"status": "submitted", "title": args.title}

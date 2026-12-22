@@ -82,6 +82,8 @@ xhs-cli reply-message "CONVERSATION_ID" --content "Saturday works for me."
 
 Publishing uses the account signed in to the creator platform. If prompted, run `xhs-cli login --creator` and check the account before scanning. Repeat `--image` for additional local JPG, PNG or WebP files. Omitting images uses the web editor’s 文字配图 feature to create a title card if available. Confirmed operations may upload images before final submission. A `submitted` result indicates a successful submission, with moderation pending as applicable.
 
+For a post visible only to you, include `--private` in both preview and submission (MCP uses `"private": true`). The CLI verifies the creator’s visibility setting before submission and stops if it cannot confirm it. Otherwise it keeps the page setting, which may be public. Body checks preserve paragraphs, blank lines and literal `#hashtags`. The CLI does not select suggested topics.
+
 The CLI enforces 30 seconds between submission attempts per browser profile and blocks identical attempts to the same target for 24 hours. Its local submission log stores timestamps and digests only. These safeguards cannot guarantee uninterrupted account access. Detected verification prompts, rate limits or account restrictions stop the operation. Check the official client after a timeout or `unconfirmed` result. The CLI never automatically resends.
 
 On the service host, `xhs-cli check-publish-page` checks the signed-in creator page. It may select the one actionable image tab, then reports which entry controls are present. It does not enter text, upload, or submit a post. Multiple actionable matches stop the check instead of choosing one arbitrarily.
@@ -92,7 +94,15 @@ Install the CLI first. In your Codex project run `gh skill install sitekeeply/xh
 
 Local stdio includes `xhs_profile`, `xhs_messages`, `xhs_post`, `xhs_reply_comment` and `xhs_reply_message`. Publishing and replies preview by default and require the boolean `confirm=true` to submit. Both HTTP endpoints expose the original `xhs_search`, `xhs_read` and `xhs_whoami` plus **`xhs_post`**. There is **no authentication**: anyone who can reach this port can publish as the signed-in account. Use only on a trusted private network, never on a public route. The confirmation flag is **not** access control.
 
-To preview via HTTP, call `xhs_post` with `{"title":"Example","content":"Draft"}`; add JSON boolean `"confirm": true` **only after reviewing** the title, body and images. With no images it uses a title card. For images, stage JPG/PNG/WebP files in the service user's `~/xhs-media/` (override with `XHS_HTTP_MEDIA_DIR` before starting the service) and pass names such as `"images":["cover.jpg"]`. These are service-host files, not client-side paths or uploads. Keep only approved publishing assets in that directory. Profile, messages and replies remain stdio-only.
+For HTTP publishing, copy approved JPG, PNG or WebP images to the **service host** first. Create the service account’s `~/xhs-media/` directory if needed, or set `XHS_HTTP_MEDIA_DIR` before startup. HTTP cannot upload client files or read files outside that directory.
+
+After staging `cover.jpg`, preview the post by calling `xhs_post` with these arguments.
+
+```json
+{"title":"Weekend walk","content":"Sunset by the river\n\n#walking","images":["cover.jpg"],"private":true}
+```
+
+Review the preview, then add `"confirm": true` to those same arguments to submit once. Omit `images` for a title card. Profile, messages and replies remain stdio-only.
 
 ## Releases
 
