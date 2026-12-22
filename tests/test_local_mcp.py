@@ -1,9 +1,11 @@
+import http.client
 import json
 import os
 from pathlib import Path
 import socket
 import subprocess
 import sys
+import time
 import unittest
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
@@ -44,6 +46,22 @@ class LocalMcpTests(unittest.TestCase):
         with self.assertRaises(HTTPError) as ctx:
             rpc("tools/list", {"Origin": "https://example.test"})
         self.assertEqual(ctx.exception.code, 403)
+        # Headers and body may arrive separately. The client must still see the
+        # HTTP rejection, not a Winsock connection reset; never issue a write.
+        body = b'{"jsonrpc":"2.0","id":3,"method":"tools/list"}'
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            connection.putrequest("POST", "/mcp")
+            connection.putheader("Origin", "https://example.test")
+            connection.putheader("Content-Type", "application/json")
+            connection.putheader("Content-Length", str(len(body)))
+            connection.endheaders()
+            time.sleep(.03)
+            connection.send(body)
+            with connection.getresponse() as response:
+                self.assertEqual(response.status, 403)
+        finally:
+            connection.close()
         self.assertEqual(service("stop").returncode, 0)
         self.assertEqual(service("status").returncode, 1)
         result = subprocess.run(exe, input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',
