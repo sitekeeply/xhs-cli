@@ -171,3 +171,14 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(actions.ActionError) as exc:
                 await actions.visit(self.page, actions.WEB + path)
             self.assertEqual(exc.exception.code, "restricted")
+
+
+    async def test_publish_missing_body_stops_before_click(self):
+        self.pages["/publish/publish"] = PUBLISH.replace('class="tiptap"', 'class="unexpected-editor"')
+        trace = actions.PostTrace()
+        with self.assertRaises(Exception) as caught:
+            await actions.publish(self.page, SimpleNamespace(title="fixture",content="private-body",
+                                  images=[str(Path(__file__).resolve())]), self.reserve, trace)
+        self.assertEqual(trace.report(caught.exception),dict(stage="fill_body", exception="TimeoutError",
+                         reason="timeout", page="creator_editor", submission="not_attempted"))
+        self.reserve.assert_not_called()
