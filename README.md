@@ -35,6 +35,8 @@ xhs-cli --help
 
 The new `xhs-cli-binary` cask still installs the `xhs-cli` command. It does not alter the legacy formula or its service. The cask and the old formula cannot both link the same commands.
 
+For manual macOS installs, keep the extracted folder intact. The executables use the adjacent `_xhs-cli`, `_xhs-mcp` and `chromium` directories.
+
 ### Linux · Debian / Ubuntu (APT)
 
 The commands below target x86-64. The DEB currently targets x86-64 only.

@@ -21,7 +21,19 @@ with tempfile.TemporaryDirectory(prefix='xhs-cli-build-') as work:
     icon=root/'packaging/xhs-cli.ico'
     for name,src in entries.items():
         flags=['--noconsole','--icon',str(icon)] if name.endswith('-gui') else []
-        subprocess.run([sys.executable,'-m','PyInstaller','--onefile','--noconfirm','--name',name,'--distpath',str(stage),'--workpath',str(work/name),'--specpath',str(work),'--collect-all','playwright','--add-data',str(root/'VERSION')+':.',*flags,str(root/src)],check=True)
+        # Re-extracting a one-file runtime at every macOS launch can exceed
+        # the daemon startup deadline. Keep each executable's libraries beside it.
+        mac = system == 'macos'
+        output_dir = work/'bundles' if mac else stage
+        layout = ['--onedir','--contents-directory','_'+name] if mac else ['--onefile']
+        if name == 'xhs-cli':
+            flags.extend(['--collect-all','playwright'])
+        subprocess.run([sys.executable,'-m','PyInstaller',*layout,'--noconfirm','--name',name,
+                        '--distpath',str(output_dir),'--workpath',str(work/name),'--specpath',str(work),
+                        '--add-data',str(root/'VERSION')+':.',*flags,str(root/src)],check=True)
+        if mac:
+            for item in (output_dir/name).iterdir():
+                item.rename(stage/item.name)
     exe=stage/('xhs-cli'+ext)
     if system=='windows':
         with exe.open('rb') as f:
@@ -43,6 +55,12 @@ with tempfile.TemporaryDirectory(prefix='xhs-cli-build-') as work:
     assert all(name in response for name in ('xhs_search','xhs_read','xhs_profile','xhs_messages','xhs_post','xhs_reply_comment','xhs_reply_message'))
     preview=subprocess.check_output([exe,'post','--title','test','--content','offline'],env=smoke_env,text=True,timeout=60)
     assert json.loads(preview)['status']=='preview'
+    rpc = {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"xhs_reply_message",
+           "arguments":{"conversation_id":"test","content":"中文预览"}}}
+    response=subprocess.check_output([stage/('xhs-mcp'+ext)],input=json.dumps(rpc,ensure_ascii=False)+'\n',
+                                     env=smoke_env,encoding="utf-8",timeout=60)
+    message=json.loads(json.loads(response)['result']['content'][0]['text'])
+    assert message['status']=='preview' and message['content']=='中文预览'
     for name in ('README.md','README.zh-CN.md'):
         shutil.copy2(root/name,stage/name)
     output=dist/stage.name

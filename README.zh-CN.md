@@ -35,6 +35,8 @@ xhs-cli --help
 
 新的 `xhs-cli-binary` Cask安装的命令仍叫 `xhs-cli`。旧版 `xhs-cli` 公式及后台服务不受影响；新 Cask 和旧公式不能同时链接同名命令。
 
+手动安装 macOS 压缩包时，请保留完整目录。`xhs-cli` 和 `xhs-mcp` 需要同级的 `_xhs-cli`、`_xhs-mcp` 和 `chromium` 文件夹。
+
 ### Linux · Debian / Ubuntu (APT)
 
 以下是 x86-64；当前只提供 x86-64 DEB。
