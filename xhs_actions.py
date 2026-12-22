@@ -50,6 +50,8 @@ class PostTrace:
                    "AttributeError", "ValueError", "TypeError", "OSError", "ActionError"}
         kind = name if name in allowed else "OtherError"
         reason = "timeout" if name == "TimeoutError" else "unknown"
+        if isinstance(exc, ActionError) and exc.code == "ambiguous_image_tab":
+            reason = "locator_not_unique"
         if name in {"Error", "RuntimeError", "TargetClosedError"}:
             msg = str(cause)
             for fragment, label in (("strict mode violation", "locator_not_unique"),
@@ -373,16 +375,84 @@ async def messages(page, args, reserve):
     return {"conversation_id": cid, "name": name, "status": "sent"}
 
 
-async def publish(page, args, reserve, trace=None):
-    trace = trace or PostTrace()
+# The creator page keeps extra tab strips mounted for alternate layouts. "Visible"
+# to Playwright (a non-empty layout box) isn't sufficient for an actual pointer target.
+_IMAGE_TAB = """() => Array.from(document.querySelectorAll('.header-tabs > .creator-tab')).filter(el => {
+  if ((el.innerText || '').trim() !== '上传图文' ||
+      el.closest('[hidden], [inert], [aria-hidden="true"], [disabled], [aria-disabled="true"]')) return false;
+  for (let n = el; n; n = n.parentElement) {
+    const s = getComputedStyle(n);
+    if (s.display === 'none' || s.visibility !== 'visible' || Number(s.opacity) < 0.01) return false;
+  }
+  const r = el.getBoundingClientRect();
+  const x0 = Math.max(0, r.left), x1 = Math.min(innerWidth, r.right);
+  const y0 = Math.max(0, r.top), y1 = Math.min(innerHeight, r.bottom);
+  if (x1 <= x0 || y1 <= y0) return false;
+  const hit = document.elementFromPoint((x0 + x1) / 2, (y0 + y1) / 2);
+  return hit !== null && el.contains(hit);
+})"""
+
+
+async def _image_tab(page, deadline):
+    while True:
+        await check_page(page)
+        location = urlparse(page.url)
+        if location.path.startswith("/login"):
+            raise ActionError("creator_login", "创作服务平台需要登录；请在官方创作平台登录。")
+        if location.scheme != "https" or location.netloc != "creator.xiaohongshu.com" or location.path.rstrip("/") != "/publish/publish":
+            raise ActionError("wrong_page", "未在创作平台的发布页，已停止。")
+        # Keep the exact node from one snapshot; never use nth() on a moving list.
+        choices = await page.evaluate_handle(_IMAGE_TAB)
+        try:
+            count = await choices.evaluate("xs => xs.length")
+            if count > 1:
+                raise ActionError("ambiguous_image_tab", "找到多个可操作的上传图文标签，未点击。")
+            if count == 1:
+                return (await choices.get_property("0")).as_element()
+        finally:
+            await choices.dispose()
+        if time.monotonic() >= deadline:
+            raise ActionError("image_tab_unavailable", "未找到当前视窗内可操作的上传图文标签。")
+        await asyncio.sleep(0.15)
+
+
+async def open_image_tab(page, trace):
     trace.page = page
     trace.mark("navigate_creator")
     await visit(page, PUBLISH + "&target=image", CREATOR)
     trace.mark("select_image_tab")
-    image_tab = page.locator(".creator-tab:visible").filter(has_text="上传图文")
-    await wait_for(page, image_tab, "未能打开创作服务平台，请确认发布权限。")
-    if "active" not in (await image_tab.get_attribute("class")).split():
-        await image_tab.click()
+    deadline = time.monotonic() + 10
+    did_click = False
+    while True:
+        tab = await _image_tab(page, deadline)
+        try:
+            selected = await tab.evaluate("el => el.classList.contains('active') || el.getAttribute('aria-selected') === 'true'")
+            if selected:
+                return {"eligible_image_tabs": 1, "image_tab_active": True, "clicked_tab": did_click}
+            if not did_click:
+                await check_page(page)
+                # Normal Playwright actionability checks: never force a click through an overlay.
+                await tab.click(timeout=2000)
+                did_click = True
+        finally:
+            await tab.dispose()
+        if time.monotonic() >= deadline:
+            raise ActionError("image_tab_unavailable", "上传图文标签未激活，已停止。")
+        await asyncio.sleep(0.15)
+
+
+async def inspect_publish_entry(page, trace=None):
+    """Only select the image tab; no image selection, editor input or publication."""
+    result = await open_image_tab(page, trace or PostTrace())
+    await check_page(page)
+    return {**result, "status": "entry_ready", "submission": "not_attempted",
+            "image_upload_inputs": await page.locator('.upload-wrapper input.upload-input[type=file][multiple]').count(),
+            "title_card_choices": await page.locator('.text2image-content:visible').count()}
+
+
+async def publish(page, args, reserve, trace=None):
+    trace = trace or PostTrace()
+    await open_image_tab(page, trace)
     if args.images:
         trace.mark("upload_images")
         upload = page.locator('.upload-wrapper input.upload-input[type=file][multiple]')

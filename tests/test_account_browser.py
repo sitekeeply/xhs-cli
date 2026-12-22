@@ -49,8 +49,9 @@ function send(event) {
 }
 </script>
 """
+ORIGINAL_TAB = '<div class="header-tabs"><div class="creator-tab active">上传图文</div></div>'
 PUBLISH = """
-<div class="creator-tab active">上传图文</div>
+<div class="header-tabs"><div class="creator-tab active">上传图文</div></div>
 <div class="upload-wrapper"><input class="upload-input" type="file" multiple
  onchange="document.querySelector('main').hidden=false"></div>
 <button class="text2image-content" onclick="document.querySelector('article').hidden=false">文字配图</button>
@@ -159,6 +160,48 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
             result = await actions.publish(self.page, args, self.reserve)
             self.assertEqual(result["status"], "submitted")
         self.assertEqual(self.reserve.call_count, 2)
+
+    async def test_img_tab_replicas_and_preflight_no_effects(self):
+        tabs = """
+        <div class="header-tabs" style="position:fixed;left:-1900px"><div class="creator-tab active">上传图文</div></div>
+        <div class="header-tabs" aria-hidden="true" style="opacity:.00001"><div class="creator-tab active">上传图文</div></div>
+        <div class="header-tabs"><div class="creator-tab" onclick="window.good++;this.classList.add('active')"><span>上传图文</span></div></div>
+        <script>window.good=0;window.sends=0</script>"""
+        self.pages["/publish/publish"] = PUBLISH.replace(ORIGINAL_TAB,tabs)
+        entry = await actions.inspect_publish_entry(self.page)
+        self.assertTrue(entry["image_tab_active"])
+        self.assertTrue(entry["clicked_tab"])
+        self.assertEqual(entry["submission"],"not_attempted")
+        self.assertEqual(await self.page.evaluate("good"),1)
+        self.assertEqual(await self.page.locator('input[type=file]').evaluate("el=>el.files.length"),0)
+        self.assertTrue(await self.page.locator("article").is_hidden())
+        self.assertEqual(await self.page.locator(".tiptap").text_content(),"")
+        self.reserve.assert_not_called()
+
+    async def test_img_tab_blocked_overlay_or_warning_never_clicks(self):
+        import time
+        header = '<div class="header-tabs"><div class="creator-tab" onclick="window.tabClicks++">上传图文</div></div>'
+        for guard, code in (('<div style="position:fixed;inset:0;background:white"></div>', "image_tab_unavailable"),
+                            ('<div role="alert">操作频繁</div>', "restricted")):
+            self.pages["/publish/publish"] = header + guard + "<script>window.tabClicks=0</script>"
+            await self.page.goto(actions.PUBLISH)
+            with self.assertRaises(actions.ActionError) as caught:
+                await actions._image_tab(self.page, time.monotonic())
+            self.assertEqual(caught.exception.code, code)
+            self.assertEqual(await self.page.evaluate("tabClicks"), 0)
+
+    async def test_img_tab_two_actionable_stop_before_change(self):
+        duplicate = '<div class="header-tabs"><div class="creator-tab" onclick="window.tabClicks++">上传图文</div></div>'
+        self.pages["/publish/publish"] = PUBLISH.replace(ORIGINAL_TAB, '<script>window.tabClicks=0</script>'+2*duplicate)
+        args = SimpleNamespace(title="标题", content="正文", images=[])
+        trace = actions.PostTrace()
+        with self.assertRaises(actions.ActionError) as caught:
+            await actions.publish(self.page,args,self.reserve,trace)
+        self.assertEqual(caught.exception.code,"ambiguous_image_tab")
+        self.assertEqual(trace.report(caught.exception)["reason"],"locator_not_unique")
+        self.assertEqual(trace.submission,"not_attempted")
+        self.assertEqual(await self.page.evaluate("tabClicks"),0)
+        self.reserve.assert_not_called()
 
     async def test_stop_on_warning_and_rate_limit(self):
         for html in ('<div role="alert">操作频繁</div>', '<div id="captcha">验证</div>'):
