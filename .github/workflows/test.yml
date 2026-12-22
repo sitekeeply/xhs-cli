@@ -54,7 +54,10 @@ jobs:
           path: dist/*.msi
           if-no-files-found: error
   macos-mcp:
-    runs-on: macos-15
+    strategy:
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -64,3 +67,4 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s tests -p test_local_mcp.py -v
+      - run: python -m unittest discover -s tests -p test_http_post.py -v
