@@ -2,6 +2,8 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
+This project is licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](https://github.com/sitekeeply/xhs-cli/blob/main/LICENSE).
+
 A Xiaohongshu CLI and MCP server for QR sign-in, search, reading and publishing notes, viewing your own profile, replying to comments, and managing one-to-one conversations. Keep the local browser profile and its cookies private.
 
 ## Installation

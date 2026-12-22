@@ -2,6 +2,8 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
+本项目采用 [MIT + NO CLAUDE 许可证（MITNC-1.0）](https://github.com/sitekeeply/xhs-cli/blob/main/LICENSE)。
+
 小红书 CLI 和 MCP 支持扫码登录、搜索和阅读笔记、查看自己的资料、发布图文、回复评论、查询和回复一对一私聊。浏览器登录态和 Cookie 保存在本机。
 
 ## 安装
