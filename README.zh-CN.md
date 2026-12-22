@@ -86,7 +86,9 @@ xhs-cli reply-message "会话ID" --content "周六可以。"
 
 先安装 CLI，再在 Codex 项目内运行 `gh skill install sitekeeply/xhs-cli skills/xhs-cli --agent codex --scope project`。要固定版本可加 `--pin <release-tag>`。详见 [SKILLS.md](SKILLS.md)。MCP 以 `xhs-mcp` 为 stdio 命令，无需常驻服务。
 
-本机 stdio 提供 `xhs_profile`、`xhs_messages`、`xhs_post`、`xhs_reply_comment`、`xhs_reply_message`。发帖与回复默认预览，只有布尔值 `confirm=true` 才会提交。两种 HTTP 服务均仅提供 `xhs_search`、`xhs_read`、`xhs_whoami`。
+本机 stdio 提供 `xhs_profile`、`xhs_messages`、`xhs_post`、`xhs_reply_comment`、`xhs_reply_message`。发帖与回复默认预览，只有布尔值 `confirm=true` 才会提交。两种 HTTP 服务都提供原有的 `xhs_search`、`xhs_read`、`xhs_whoami`，并新增 **`xhs_post`**。**没有鉴权：任何能连上端口的设备都能用已登录账号发帖。** 仅限可信私有网络，不要暴露到公网。`confirm` 不是访问控制。
+
+通过 HTTP 预览：调用 `xhs_post`，传 `{"title":"示例","content":"草稿"}`；核对标题、正文和图片后，才加 JSON 布尔值 `"confirm": true` 提交一次。不传图片则生成标题封面。配图需预先放到**运行服务的机器**上，默认是服务账号的 `~/xhs-media/`（可在启动前设置 `XHS_HTTP_MEDIA_DIR`），然后传 `"images":["cover.jpg"]`。仅支持该目录内的 JPG、PNG、WebP，不读取客户端文件，也不负责传图。目录里只放允许发布的素材。资料、私信与回复仍只通过 stdio 提供。
 
 ## 发布
 

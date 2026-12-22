@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Xiaohongshu MCP. Account operations are only available over stdio."""
-import json, subprocess, sys
-from pathlib import Path
+"""Xiaohongshu MCP. Trusted-LAN HTTP publishing and stdio account operations."""
+import json, ntpath, os, subprocess, sys
+from pathlib import Path, PureWindowsPath
 
 BASE = Path(__file__).parent
 VERSION_FILE = BASE / "VERSION"
@@ -45,16 +45,17 @@ def account_tool(name, description, properties, required=()):
             "inputSchema": {"type": "object", "properties": properties,
                             "required": list(required), "additionalProperties": False}}
 
+HTTP_TOOLS.append(account_tool("xhs_post", "发布图文笔记，默认本地预览。", {
+        "title": {"type": "string", "description": "笔记标题。"}, "content": CONTENT,
+        "images": {"type": "array", "items": {"type": "string"},
+                   "description": "按顺序指定运行 MCP 机器上的图片；HTTP 仅接受发布素材目录内的图片。省略时生成标题封面。"},
+        "confirm": CONFIRM}, ("title", "content")))
+
 TOOLS = HTTP_TOOLS + [
     account_tool("xhs_profile", "查看当前登录用户的个人资料、关注、粉丝及已加载的笔记。", {}),
     account_tool("xhs_messages", "列出私聊，指定会话 ID 可查询最近消息，可能标为已读。", {
         "conversation_id": CONVERSATION, "limit": {"type": "integer", "default": 20, "minimum": 1,
                                                    "maximum": 100, "description": "最多返回的会话或消息数。"}}),
-    account_tool("xhs_post", "发布图文笔记，默认本地预览。", {
-        "title": {"type": "string", "description": "笔记标题。"}, "content": CONTENT,
-        "images": {"type": "array", "items": {"type": "string"},
-                   "description": "按顺序指定本地图片路径，省略时用文字配图生成标题封面。"},
-        "confirm": CONFIRM}, ("title", "content")),
     account_tool("xhs_reply_comment", "回复笔记下的指定评论，默认本地预览。", {
         "url": {"type": "string", "description": "笔记 ID 或完整笔记链接。"},
         "comment_id": {"type": "string", "description": "xhs_read 返回的 comment_items[].id。"},
@@ -95,6 +96,49 @@ def call_tool(name, args):
         return run_cli("reply-message", *options, "--", args["conversation_id"])
     raise ValueError
 
+def _reserved_media_path(path):
+    if hasattr(ntpath, "isreserved"):
+        return ntpath.isreserved(str(path))
+    return any(PureWindowsPath(part).is_reserved() for part in path.parts)
+
+
+class InvalidHttpImage(ValueError):
+    pass
+
+
+def http_post_args(args):
+    """Only expose deliberately staged media to the network; do not access remote file shares."""
+    images = args.get("images", [])
+    if not isinstance(images, list):
+        raise ValueError
+    if not images:
+        return args
+    try:
+        folder = Path(os.environ.get("XHS_HTTP_MEDIA_DIR") or (Path.home() / "xhs-media")).resolve(strict=True)
+        if not folder.is_dir():
+            raise InvalidHttpImage
+        staged = []
+        for item in images:
+            if not isinstance(item, str) or not item or chr(0) in item:
+                raise InvalidHttpImage
+            win = PureWindowsPath(item)
+            # Reject shares, device namespaces and alternate streams before any filesystem lookup.
+            if (item.startswith(("//", "\\\\")) or ":" in item[len(win.drive):]
+                    or (win.drive and not Path(item).is_absolute()) or ".." in win.parts
+                    or _reserved_media_path(win)):
+                raise InvalidHttpImage
+            candidate = folder / item
+            if not candidate.is_relative_to(folder):
+                raise InvalidHttpImage
+            path = candidate.resolve(strict=True)
+            if not path.is_relative_to(folder) or path.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"} or not path.is_file():
+                raise InvalidHttpImage
+            staged.append(str(path))
+        return {**args, "images": staged}
+    except (ValueError, OSError, RuntimeError):
+        raise InvalidHttpImage from None
+
+
 def handle(req, *, stdio=False):
     method = req.get("method")
     available = TOOLS if stdio else HTTP_TOOLS
@@ -116,7 +160,27 @@ def handle(req, *, stdio=False):
                 raise ValueError
             if schema.get("additionalProperties") is False and args.keys() - schema["properties"].keys():
                 raise ValueError
-            text = call_tool(name, args)
+            if name == "xhs_post":
+                if not all(isinstance(args.get(key), str) and chr(0) not in args[key] for key in ("title", "content")):
+                    raise ValueError
+                if not stdio:
+                    args = http_post_args(args)
+                # A lost child response after confirm is not evidence that nothing was sent.
+                try:
+                    post = json.loads(call_tool(name, args))
+                    if not isinstance(post, dict) or not isinstance(post.get("ok"), bool):
+                        raise ValueError
+                except (ValueError, subprocess.TimeoutExpired):
+                    post = ({"ok": False, "code": "unconfirmed", "msg": "未收到完整结果，请在创作中心核对，不要重发。"}
+                            if args.get("confirm") else {"ok": False, "code": "unavailable", "msg": "未能完成预览；未提交。"})
+                if not stdio and post.get("status") == "preview" and args.get("images"):
+                    post["images"] = p["arguments"]["images"]
+                text = json.dumps(post, ensure_ascii=False)
+            else:
+                text = call_tool(name, args)
+        except InvalidHttpImage:
+            text = json.dumps({"ok": False, "code": "invalid_image",
+                               "msg": "请使用服务主机发布素材目录内的 JPG、PNG 或 WebP 图片。"}, ensure_ascii=False)
         except (TypeError, ValueError, KeyError, OSError, subprocess.TimeoutExpired):
             text = json.dumps({"ok": False, "msg": "工具不可用、参数错误或执行超时，请核实后再操作。"},
                               ensure_ascii=False)
@@ -140,9 +204,20 @@ def serve_http(port):
             self.send_response(200); self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
         def do_POST(self):
-            n = int(self.headers.get("Content-Length", 0))
+            if self.headers.get_all("Origin"):
+                self.send_error(403); return
+            if self.headers.get_content_type() != "application/json":
+                self.send_error(415); return
+            lengths = self.headers.get_all("Content-Length") or []
+            if len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdigit() or len(lengths[0]) > 7:
+                self.send_error(411); return
+            n = int(lengths[0])
+            if n > 1024 * 1024:
+                self.send_error(413); return
             try:
                 req = json.loads(self.rfile.read(n) or b"{}")
+                if not isinstance(req, dict):
+                    raise ValueError
             except Exception:
                 req = {}
             result = handle(req)

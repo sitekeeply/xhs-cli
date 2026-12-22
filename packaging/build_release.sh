@@ -43,7 +43,7 @@ EOF
   chmod +x "$DEB/usr/local/bin/xhs-cli"
   cat > "$DEB/lib/systemd/system/xhs-mcp.service" <<'EOF'
 [Unit]
-Description=xhs-cli MCP server (read-only Xiaohongshu search/view)
+Description=xhs-cli MCP server (trusted-network Xiaohongshu search, viewing and publishing)
 After=network-online.target
 Wants=network-online.target
 [Service]

@@ -75,9 +75,9 @@ class AccountTests(unittest.TestCase):
 
     def test_private_tools_stdio_only(self):
         http = mcp_server.handle({"method": "tools/list"})["tools"]
-        self.assertEqual({t["name"] for t in http}, {"xhs_search", "xhs_whoami", "xhs_read"})
+        self.assertEqual({t["name"] for t in http}, {"xhs_search", "xhs_whoami", "xhs_read", "xhs_post"})
         private = {t["name"] for t in mcp_server.TOOLS if t not in http}
-        self.assertEqual(private, {"xhs_profile", "xhs_messages", "xhs_post", "xhs_reply_comment", "xhs_reply_message"})
+        self.assertEqual(private, {"xhs_profile", "xhs_messages", "xhs_reply_comment", "xhs_reply_message"})
         with patch.object(mcp_server, "run_cli") as run:
             for name in private:
                 request = {"id": 7, "method": "tools/call", "params": {"name": name}}
@@ -125,3 +125,39 @@ class ReceiptTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.exception.code, "unconfirmed")
         reserve.assert_called_once()
         click.assert_awaited_once()
+
+
+class PostDiagnosticTests(unittest.IsolatedAsyncioTestCase):
+    def test_fixture_error_text_and_url_are_not_echoed(self):
+        trace = actions.PostTrace()
+        trace.mark("fill_title")
+        trace.page = Mock(url=actions.CREATOR + "/publish/publish?private_signature=private_token")
+        report = trace.report(RuntimeError("strict mode violation: private title /private/home private_token"))
+        self.assertEqual(report, dict(stage="fill_title", exception="RuntimeError",
+                                      reason="locator_not_unique", page="creator_editor",
+                                      submission="not_attempted"))
+
+    async def test_missing_receipt_is_not_safe_to_repeat(self):
+        trace = actions.PostTrace()
+        click, reserve = AsyncMock(), Mock()
+        with patch.object(actions, "check_page", new=AsyncMock()):
+            with self.assertRaises(actions.ActionError) as caught:
+                await actions.submit(None, reserve, click, AsyncMock(side_effect=TimeoutError("private")), trace)
+        self.assertEqual(caught.exception.code, "unconfirmed")
+        self.assertEqual(trace.report(caught.exception), dict(stage="wait_receipt", exception="TimeoutError",
+                         reason="timeout", page="not_open", submission="unconfirmed"))
+        click.assert_awaited_once()
+        reserve.assert_called_once()
+
+    def test_cli_failure_in_isolation(self):
+        # -S removes site-packages, so importing Playwright fails before any network is possible.
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {**os.environ, "XHS_PROFILE":tmp, "PYTHONPATH":""}
+            p = subprocess.run([sys.executable, "-S", str(ROOT/"xhs.py"), "post", "--confirm",
+                                "--title=private-title", "--content=private-body"], env=env,
+                               capture_output=True, encoding="utf-8", timeout=12)
+        self.assertEqual(p.returncode, 1)
+        out = json.loads(p.stdout)
+        self.assertEqual(out["diagnostic"], dict(stage="browser_start", exception="ModuleNotFoundError",
+                         reason="unknown", page="not_open", submission="not_attempted"))
+        self.assertNotIn("private-", p.stdout+p.stderr)

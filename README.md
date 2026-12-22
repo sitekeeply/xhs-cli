@@ -86,7 +86,9 @@ The CLI enforces 30 seconds between submission attempts per browser profile and 
 
 Install the CLI first. In your Codex project run `gh skill install sitekeeply/xhs-cli skills/xhs-cli --agent codex --scope project`. To pin a version, add `--pin <release-tag>`. See [SKILLS.md](SKILLS.md). For MCP, configure `xhs-mcp` as a stdio command. It runs without a background service.
 
-Local stdio includes `xhs_profile`, `xhs_messages`, `xhs_post`, `xhs_reply_comment` and `xhs_reply_message`. Publishing and replies preview by default and require the boolean `confirm=true` to submit. Both HTTP servers expose only `xhs_search`, `xhs_read` and `xhs_whoami`.
+Local stdio includes `xhs_profile`, `xhs_messages`, `xhs_post`, `xhs_reply_comment` and `xhs_reply_message`. Publishing and replies preview by default and require the boolean `confirm=true` to submit. Both HTTP endpoints expose the original `xhs_search`, `xhs_read` and `xhs_whoami` plus **`xhs_post`**. There is **no authentication**: anyone who can reach this port can publish as the signed-in account. Use only on a trusted private network, never on a public route. The confirmation flag is **not** access control.
+
+To preview via HTTP, call `xhs_post` with `{"title":"Example","content":"Draft"}`; add JSON boolean `"confirm": true` **only after reviewing** the title, body and images. With no images it uses a title card. For images, stage JPG/PNG/WebP files in the service user's `~/xhs-media/` (override with `XHS_HTTP_MEDIA_DIR` before starting the service) and pass names such as `"images":["cover.jpg"]`. These are service-host files, not client-side paths or uploads. Keep only approved publishing assets in that directory. Profile, messages and replies remain stdio-only.
 
 ## Releases
 

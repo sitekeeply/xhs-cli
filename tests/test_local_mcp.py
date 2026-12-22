@@ -23,17 +23,24 @@ class LocalMcpTests(unittest.TestCase):
                                   capture_output=True, text=True, timeout=25)
         self.addCleanup(service, "stop")
         opener = build_opener(ProxyHandler({}))
-        def rpc(method, headers=None):
+        def rpc(method, headers=None, params=None):
             req = Request(f"http://127.0.0.1:{port}/mcp", headers={"Content-Type": "application/json", **(headers or {})},
-                          data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": method}).encode())
-            with opener.open(req, timeout=5) as res:
+                          data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}).encode())
+            with opener.open(req, timeout=25 if binary else 5) as res:
                 return json.load(res)
         for action in ("start", "status", "restart"):
             result = service(action)
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(rpc("initialize")["result"]["protocolVersion"], "2025-03-26")
         http_names = {tool["name"] for tool in rpc("tools/list")["result"]["tools"]}
-        self.assertEqual(http_names, {"xhs_search", "xhs_read", "xhs_whoami"})
+        self.assertEqual(http_names, {"xhs_search", "xhs_read", "xhs_whoami", "xhs_post"})
+        def post(**args):
+            result = rpc("tools/call", params={"name": "xhs_post", "arguments": {
+                "title": "Fixture", "content": "Offline preview", **args}})["result"]
+            return json.loads(result["content"][0]["text"])
+        self.assertEqual(post()["status"], "preview")
+        self.assertEqual(post(confirm=False)["status"], "preview")
+        self.assertFalse(post(confirm="true")["ok"])
         with self.assertRaises(HTTPError) as ctx:
             rpc("tools/list", {"Origin": "https://example.test"})
         self.assertEqual(ctx.exception.code, 403)
@@ -44,4 +51,4 @@ class LocalMcpTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         local_names = {tool["name"] for tool in json.loads(result.stdout)["result"]["tools"]}
         self.assertEqual(local_names - http_names,
-                         {"xhs_profile", "xhs_messages", "xhs_post", "xhs_reply_comment", "xhs_reply_message"})
+                         {"xhs_profile", "xhs_messages", "xhs_reply_comment", "xhs_reply_message"})

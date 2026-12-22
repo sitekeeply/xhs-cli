@@ -30,6 +30,56 @@ class ActionError(Exception):
         self.code = code
 
 
+class PostTrace:
+    """Only emit fixed labels; Playwright messages can contain the post, paths or tokens."""
+
+    def __init__(self):
+        self.stage = "validate_input"
+        self.submission = "not_attempted"
+        self.page = None
+
+    def mark(self, stage):
+        self.stage = stage
+
+    def report(self, exc):
+        cause = exc.__cause__ if isinstance(exc, ActionError) and exc.__cause__ else exc
+        # Do not serialize arbitrary exception messages, traceback, page contents or URL.
+        name = type(cause).__name__
+        allowed = {"TimeoutError", "Error", "TargetClosedError", "ModuleNotFoundError",
+                   "FileNotFoundError", "PermissionError", "OperationalError", "RuntimeError",
+                   "AttributeError", "ValueError", "TypeError", "OSError", "ActionError"}
+        kind = name if name in allowed else "OtherError"
+        reason = "timeout" if name == "TimeoutError" else "unknown"
+        if name in {"Error", "RuntimeError", "TargetClosedError"}:
+            msg = str(cause)
+            for fragment, label in (("strict mode violation", "locator_not_unique"),
+                                    ("executable doesn't exist", "missing_browser"),
+                                    ("packaged chromium is unavailable", "missing_browser"),
+                                    ("target page, context or browser has been closed", "browser_closed"),
+                                    ("net::err_", "navigation_failed")):
+                if fragment in msg.lower():
+                    reason = label
+                    break
+        route = "not_open"
+        if self.page is not None:
+            try:
+                u = urlparse(self.page.url)
+                if u.hostname != "creator.xiaohongshu.com":
+                    route = "outside_creator" if u.hostname else "not_open"
+                elif u.path.startswith("/login"):
+                    route = "creator_login"
+                elif u.path.rstrip("/") == "/publish/publish":
+                    route = "creator_editor"
+                elif u.path.rstrip("/") == "/publish/success":
+                    route = "creator_success"
+                else:
+                    route = "other_creator_page"
+            except Exception:
+                route = "unknown"
+        return dict(stage=self.stage, exception=kind, reason=reason, page=route,
+                    submission=self.submission)
+
+
 def add_commands(sub):
     sub.add_parser("profile", help="查看自己的个人资料和已加载的笔记")
     messages = sub.add_parser("messages", help="查询私聊列表或指定会话的最近消息（打开会话可能标为已读）")
@@ -210,12 +260,23 @@ async def verify_text(locator, content):
         raise ActionError("text_mismatch", "页面内容与输入不一致，已停止。")
 
 
-async def submit(page, reserve, click, receipt):
+async def submit(page, reserve, click, receipt, trace=None):
+    if trace:
+        trace.mark("pre_submit")
     await check_page(page)
+    if trace:
+        trace.mark("reserve_submission")
     reserve()
     try:
+        if trace:
+            trace.submission = "unconfirmed"
+            trace.mark("click_publish")
         await click()
+        if trace:
+            trace.mark("wait_receipt")
         await receipt()
+        if trace:
+            trace.submission = "confirmed"
     except Exception as exc:
         if isinstance(exc, ActionError) and exc.code == "restricted":
             raise
@@ -312,32 +373,46 @@ async def messages(page, args, reserve):
     return {"conversation_id": cid, "name": name, "status": "sent"}
 
 
-async def publish(page, args, reserve):
+async def publish(page, args, reserve, trace=None):
+    trace = trace or PostTrace()
+    trace.page = page
+    trace.mark("navigate_creator")
     await visit(page, PUBLISH + "&target=image", CREATOR)
+    trace.mark("select_image_tab")
     image_tab = page.locator(".creator-tab:visible").filter(has_text="上传图文")
     await wait_for(page, image_tab, "未能打开创作服务平台，请确认发布权限。")
     if "active" not in (await image_tab.get_attribute("class")).split():
         await image_tab.click()
     if args.images:
+        trace.mark("upload_images")
         upload = page.locator('.upload-wrapper input.upload-input[type=file][multiple]')
         await check_page(page)
         await upload.set_input_files(args.images)
     else:
+        trace.mark("open_cover_editor")
         await page.locator(".text2image-content").click()
+        trace.mark("fill_cover_title")
         cover = page.locator('.edit-text-item-container [contenteditable="true"]:visible').first
         await fill_empty(cover, args.title)
+        trace.mark("generate_cover")
         await page.locator(".edit-text-button").click()
+        trace.mark("advance_cover")
         next_step = page.locator(".image-editor-container").get_by_text("下一步", exact=True)
         await wait_for(page, next_step, "文字配图未生成，请指定 --image。", timeout=30)
         await next_step.click()
+    trace.mark("wait_title_editor")
     title = page.locator('input[placeholder*="标题"]:visible')
     body = page.locator('.tiptap[contenteditable=true]:visible, .ql-editor[contenteditable=true]:visible')
     await wait_for(page, title, "未进入图文编辑页面，请检查图片或登录状态。", timeout=45)
+    trace.mark("fill_title")
     await fill_empty(title, args.title)
+    trace.mark("fill_body")
     await fill_empty(body, args.content)
+    trace.mark("locate_publish_button")
     button = page.get_by_role("button", name=re.compile(r"^发\s*布$"))
     await button.wait_for(state="visible")
     await button.click(trial=True)
+    trace.mark("verify_draft")
     await verify_text(title, args.title)
     await verify_text(body, args.content)
     if not page.url.startswith(CREATOR + "/publish/publish"):
@@ -350,5 +425,5 @@ async def publish(page, args, reserve):
                                 wait_until="domcontentloaded", timeout=30000)
         await check_page(page)
 
-    await submit(page, reserve, button.click, receipt)
+    await submit(page, reserve, button.click, receipt, trace)
     return {"status": "submitted", "title": args.title}

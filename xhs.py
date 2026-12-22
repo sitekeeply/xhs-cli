@@ -332,24 +332,45 @@ async def cmd_read(args):
         print(json.dumps({"ok": True, "url": page.url, **data}, ensure_ascii=False, indent=1))
 
 async def cmd_account(args):
+    if args.cmd != "post":
+        return await _account(args)
+    trace = actions.PostTrace()
+    try:
+        return await _account(args, trace)
+    except actions.ActionError as exc:
+        exc.diagnostic = trace.report(exc)
+        raise
+    except Exception as exc:
+        error = actions.ActionError("unavailable", "操作失败，请检查 diagnostic；提交状态不明时请勿重试。")
+        error.diagnostic = trace.report(exc)
+        raise error from exc
+
+
+async def _account(args, trace=None):
     action = actions.prepare(args)
     if action:
         if not args.confirm:
             print(json.dumps({"ok": True, "status": "preview", **action}, ensure_ascii=False))
             return
+        if trace:
+            trace.mark("submission_guard")
         actions.check_submission(PROFILE, action)
 
     def reserve():
         actions.check_submission(PROFILE, action, reserve=True)
 
+    if trace:
+        trace.mark("browser_start")
     from playwright.async_api import async_playwright
     async with async_playwright() as pw, await context(pw) as ctx:
+        if trace:
+            trace.mark("open_page")
         page = ctx.pages[0] if ctx.pages else await ctx.new_page()
         page.set_default_timeout(10000)
         page.set_default_navigation_timeout(25000)
         if args.cmd == "post":
             actions.watch_limits(page)
-            result = await actions.publish(page, args, reserve)
+            result = await actions.publish(page, args, reserve, trace)
         else:
             if not await _logged_in(ctx):
                 raise actions.ActionError("login_required", "请先运行 xhs-cli login 扫码登录。")
@@ -359,7 +380,9 @@ async def cmd_account(args):
                 result = await actions.reply_comment(page, args, note_url(args.url), reserve)
             else:
                 result = await actions.messages(page, args, reserve)
-        print(json.dumps({"ok": True, **result}, ensure_ascii=False, indent=1))
+        if trace:
+            trace.mark("close_browser")
+    print(json.dumps({"ok": True, **result}, ensure_ascii=False, indent=1))
 
 async def smoke_browser(_args):
     import tempfile
@@ -405,7 +428,10 @@ def main():
     try:
         result = asyncio.run(fn(args))
     except actions.ActionError as exc:
-        print(json.dumps({"ok": False, "code": exc.code, "msg": str(exc)}, ensure_ascii=False))
+        payload = {"ok": False, "code": exc.code, "msg": str(exc)}
+        if hasattr(exc, "diagnostic"):
+            payload["diagnostic"] = exc.diagnostic
+        print(json.dumps(payload, ensure_ascii=False))
         return 1
     except Exception:
         if fn != cmd_account:
