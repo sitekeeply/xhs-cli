@@ -92,7 +92,7 @@ To preview via HTTP, call `xhs_post` with `{"title":"Example","content":"Draft"}
 
 ## Releases
 
-A PR merged into `main` triggers a SemVer release. With no label, bump patch (for example, `1.0.0 → 1.0.1`). Use `release:minor` for a minor bump (`1.0.1 → 1.1.0`) or `release:major` for a major bump (`1.1.0 → 2.0.0`). Do not apply both labels. Direct pushes do not publish; a manual run from `main` uses the merged PR labels when available, otherwise it bumps patch. Only after platform tests, packaging, and smoke tests pass does the workflow publish the matching tag and GitHub Release for that exact commit. No release branch is created.
+In GitHub Actions, select **test** or **Release CLI** and click **Run workflow**. Pushes and pull requests do not trigger workflows. For a release, select `main`. The default is a patch bump. Use either `release:minor` or `release:major` on the merged PR matching that commit to change the bump. The workflow publishes the tag and release only after platform tests, packaging and smoke tests pass.
 
 ### Optional background MCP service
 
