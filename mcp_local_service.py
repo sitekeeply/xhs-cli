@@ -12,6 +12,36 @@ from http.client import HTTPConnection, HTTPException
 
 PROTOCOL = "2025-03-26"
 
+def finish_origin_rejection(request):
+    """After sending 403, allow a small in-flight POST body to drain before close.
+
+    Winsock may reset a connection closed with unread data, hiding the HTTP
+    rejection. Never parse, dispatch or log this body. Bound both bytes and
+    total time, including when the client does not finish sending.
+    """
+    if request.command != "POST" or request.headers.get("Transfer-Encoding"):
+        return
+    lengths = request.headers.get_all("Content-Length") or []
+    if len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdigit() or len(lengths[0]) > 5:
+        return
+    left = int(lengths[0])
+    if not 0 < left <= 16_384:
+        return
+    deadline = time.monotonic() + 0.25
+    try:
+        while left:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            request.connection.settimeout(remaining)
+            chunk = request.rfile.read1(min(left, 8192))
+            if not chunk:
+                return
+            left -= len(chunk)
+    except OSError:
+        pass
+
+
 def serve(host, port, handler):
     class LocalServer(HTTPServer):
         def server_bind(self):
@@ -45,6 +75,7 @@ def serve(host, port, handler):
             # This API is intended for native clients, not browser JavaScript.
             if self.headers.get_all("Origin"):
                 self.send(403)
+                finish_origin_rejection(self)
                 return False
             return True
 

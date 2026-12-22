@@ -1,11 +1,7 @@
 """Trusted-network publishing: loopback RPC and mock submission only."""
-import contextlib
-import http.server
-import io
 import json
 import os
 from pathlib import Path
-import queue
 import subprocess
 import tempfile
 import threading
@@ -88,16 +84,11 @@ class HttpPostTests(unittest.TestCase):
 
     def test_legacy_http_confirm_reaches_mock_once(self):
         # Run the second HTTP entry point on an OS-assigned loopback port.
-        servers = queue.Queue()
-        original = http.server.ThreadingHTTPServer
-        def create(address, handler):
-            server = original(("127.0.0.1", 0), handler)
-            servers.put(server)
-            return server
-        with patch.object(http.server, "ThreadingHTTPServer", create), contextlib.redirect_stdout(io.StringIO()):
-            thread = threading.Thread(target=mcp.serve_http, args=(0,), daemon=True)
-            thread.start()
-            server = servers.get(timeout=5)
+        # Bind synchronously: no readiness race or arbitrary startup deadline.
+        with patch("socket.getfqdn", side_effect=AssertionError("unexpected reverse DNS")):
+            server = mcp.legacy_http_server(0)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
         self.addCleanup(server.server_close)
         self.addCleanup(thread.join, 6)
         self.addCleanup(server.shutdown)

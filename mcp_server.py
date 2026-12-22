@@ -195,8 +195,17 @@ def handle(req, *, stdio=False):
         return {}
     return None
 
-def serve_http(port):
+def legacy_http_server(port):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from socketserver import TCPServer
+    from mcp_local_service import finish_origin_rejection
+
+    class LoopbackServer(ThreadingHTTPServer):
+        def server_bind(self):
+            # No request needs a host name. Avoid blocking startup on reverse DNS.
+            TCPServer.server_bind(self)
+            self.server_name, self.server_port = self.server_address[:2]
+
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
         def do_GET(self):
@@ -205,7 +214,9 @@ def serve_http(port):
             self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
         def do_POST(self):
             if self.headers.get_all("Origin"):
-                self.send_error(403); return
+                self.send_error(403)
+                finish_origin_rejection(self)
+                return
             if self.headers.get_content_type() != "application/json":
                 self.send_error(415); return
             lengths = self.headers.get_all("Content-Length") or []
@@ -229,8 +240,13 @@ def serve_http(port):
             body = json.dumps(resp, ensure_ascii=False).encode()
             self.send_response(200); self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
-    print(f"xhs-mcp listening on 127.0.0.1:{port}", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+    return LoopbackServer(("127.0.0.1", port), H)
+
+
+def serve_http(port):
+    with legacy_http_server(port) as server:
+        print(f"xhs-mcp listening on 127.0.0.1:{server.server_port}", flush=True)
+        server.serve_forever()
 
 def main():
     if sys.argv[1:2] == ["service"]:
