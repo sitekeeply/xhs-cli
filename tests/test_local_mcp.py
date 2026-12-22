@@ -40,7 +40,8 @@ class LocalMcpTests(unittest.TestCase):
         self.assertEqual(service("stop").returncode, 0)
         self.assertEqual(service("status").returncode, 1)
         result = subprocess.run(exe, input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',
-                                capture_output=True, text=True, timeout=10, check=True)
+                                capture_output=True, encoding="utf-8", timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
         local_names = {tool["name"] for tool in json.loads(result.stdout)["result"]["tools"]}
         self.assertEqual(local_names - http_names,
                          {"xhs_profile", "xhs_messages", "xhs_post", "xhs_reply_comment", "xhs_reply_message"})

@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix='xhs-cli-build-') as work:
     subprocess.run([exe,'--help'],env=smoke_env,check=True,timeout=60)
     subprocess.run([exe,'--version'],env=smoke_env,check=True,timeout=60)
     subprocess.run([exe,'self-test'],env=smoke_env,check=True,timeout=120)
-    response=subprocess.check_output([stage/('xhs-mcp'+ext)],input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',env=smoke_env,text=True,timeout=60)
+    response=subprocess.check_output([stage/('xhs-mcp'+ext)],input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',env=smoke_env,encoding="utf-8",timeout=60)
     assert all(name in response for name in ('xhs_search','xhs_read','xhs_profile','xhs_messages','xhs_post','xhs_reply_comment','xhs_reply_message'))
     preview=subprocess.check_output([exe,'post','--title','test','--content','offline'],env=smoke_env,text=True,timeout=60)
     assert json.loads(preview)['status']=='preview'

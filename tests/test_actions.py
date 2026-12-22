@@ -100,6 +100,20 @@ class AccountTests(unittest.TestCase):
             mcp_server.handle(request, stdio=True)
             self.assertEqual(run.call_count, 2)
 
+    def test_stdio_utf8_on_non_utf8_system(self):
+        request = {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                   "params": {"name": "xhs_reply_message",
+                              "arguments": {"conversation_id": "test", "content": "你好，周六见！"}}}
+        data = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n' + json.dumps(request, ensure_ascii=False) + "\n"
+        proc = subprocess.run([sys.executable, str(ROOT / "mcp_server.py")], input=data,
+                              env={**self.env, "PYTHONIOENCODING": "cp1252"},
+                              capture_output=True, encoding="utf-8", timeout=10)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        listing, preview = [json.loads(line)["result"] for line in proc.stdout.splitlines()]
+        self.assertIn("小红书", listing["tools"][0]["description"])
+        result = json.loads(preview["content"][0]["text"])
+        self.assertEqual((result["status"], result["content"]), ("preview", "你好，周六见！"))
+
 
 class ReceiptTests(unittest.IsolatedAsyncioTestCase):
     async def test_no_retry_when_result_uncertain(self):

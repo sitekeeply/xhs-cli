@@ -160,6 +160,9 @@ def main():
         raise SystemExit(command("xhs-cli", 18060, sys.argv[2:], rpc))
     if len(sys.argv) > 2 and sys.argv[1] == "--http":
         serve_http(int(sys.argv[2])); return
+    # MCP stdio is UTF-8 even when Windows uses a legacy code page for pipes.
+    for stream in (sys.stdin, sys.stdout):
+        stream.reconfigure(encoding="utf-8")
     for line in sys.stdin:
         line = line.strip()
         if not line:
