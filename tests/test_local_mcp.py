@@ -32,7 +32,8 @@ class LocalMcpTests(unittest.TestCase):
             result = service(action)
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(rpc("initialize")["result"]["protocolVersion"], "2025-03-26")
-        self.assertTrue(rpc("tools/list")["result"]["tools"])
+        http_names = {tool["name"] for tool in rpc("tools/list")["result"]["tools"]}
+        self.assertEqual(http_names, {"xhs_search", "xhs_read", "xhs_whoami"})
         with self.assertRaises(HTTPError) as ctx:
             rpc("tools/list", {"Origin": "https://example.test"})
         self.assertEqual(ctx.exception.code, 403)
@@ -40,4 +41,6 @@ class LocalMcpTests(unittest.TestCase):
         self.assertEqual(service("status").returncode, 1)
         result = subprocess.run(exe, input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',
                                 capture_output=True, text=True, timeout=10, check=True)
-        self.assertTrue(json.loads(result.stdout)["result"]["tools"])
+        local_names = {tool["name"] for tool in json.loads(result.stdout)["result"]["tools"]}
+        self.assertEqual(local_names - http_names,
+                         {"xhs_profile", "xhs_messages", "xhs_post", "xhs_reply_comment", "xhs_reply_message"})

@@ -1,4 +1,4 @@
-"""Native Windows launcher for the read-only xhs-cli."""
+"""Native Windows login and search launcher for xhs-cli."""
 import os
 from pathlib import Path
 from queue import Empty, Queue

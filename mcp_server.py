@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""xhs MCP server (stdio, JSON-RPC) — 只读工具: xhs_search / xhs_read / xhs_whoami"""
+"""Xiaohongshu MCP. Account operations are only available over stdio."""
 import json, subprocess, sys
 from pathlib import Path
 
@@ -12,15 +12,44 @@ if getattr(sys, "frozen", False):
 else:
     CLI_ARGS = [sys.executable, str((BASE / "xhs.py").resolve())]
 
-TOOLS = [
+HTTP_TOOLS = [
     {"name": "xhs_search", "description": "按关键词搜索小红书笔记，返回标题/作者/点赞/链接（只读，需先用 xhs-cli login 登录）",
      "inputSchema": {"type": "object", "properties": {
          "keyword": {"type": "string", "description": "用于搜索小红书笔记的关键词。"}, "limit": {"type": "integer", "default": 20, "description": "最多返回多少条笔记，默认 20 条。"}},
          "required": ["keyword"]}},
-    {"name": "xhs_read", "description": "查看一篇小红书笔记的正文、图片、点赞收藏与评论（只读）",
+    {"name": "xhs_read", "description": "查看一篇小红书笔记的正文、图片、点赞收藏与评论，comment_items 含评论 ID（只读）",
      "inputSchema": {"type": "object", "properties": {"url": {"type": "string", "description": "单篇小红书笔记链接；优先使用搜索结果原链接并保留查询参数。"}}, "required": ["url"]}},
     {"name": "xhs_whoami", "description": "检查现有小红书登录状态，不会发起登录",
      "inputSchema": {"type": "object", "properties": {}}},
+]
+
+CONTENT = {"type": "string", "description": "要发布的正文或回复原文。"}
+CONFIRM = {"type": "boolean", "default": False,
+           "description": "默认仅本地预览。仅在用户明确同意此目标和内容后设为 true 提交一次。"}
+CONVERSATION = {"type": "string", "description": "xhs_messages 返回的一对一会话 ID。"}
+
+def account_tool(name, description, properties, required=()):
+    return {"name": name, "description": description,
+            "inputSchema": {"type": "object", "properties": properties,
+                            "required": list(required), "additionalProperties": False}}
+
+TOOLS = HTTP_TOOLS + [
+    account_tool("xhs_profile", "查看当前登录用户的个人资料、关注、粉丝及已加载的笔记。", {}),
+    account_tool("xhs_messages", "列出私聊，指定会话 ID 可查询最近消息，可能标为已读。", {
+        "conversation_id": CONVERSATION, "limit": {"type": "integer", "default": 20, "minimum": 1,
+                                                   "maximum": 100, "description": "最多返回的会话或消息数。"}}),
+    account_tool("xhs_post", "发布图文笔记，默认本地预览。", {
+        "title": {"type": "string", "description": "笔记标题。"}, "content": CONTENT,
+        "images": {"type": "array", "items": {"type": "string"},
+                   "description": "按顺序指定本地图片路径，省略时用文字配图生成标题封面。"},
+        "confirm": CONFIRM}, ("title", "content")),
+    account_tool("xhs_reply_comment", "回复笔记下的指定评论，默认本地预览。", {
+        "url": {"type": "string", "description": "笔记 ID 或完整笔记链接。"},
+        "comment_id": {"type": "string", "description": "xhs_read 返回的 comment_items[].id。"},
+        "content": CONTENT, "confirm": CONFIRM}, ("url", "comment_id", "content")),
+    account_tool("xhs_reply_message", "回复已有私聊，默认本地预览。", {
+        "conversation_id": CONVERSATION, "content": CONTENT, "confirm": CONFIRM},
+        ("conversation_id", "content")),
 ]
 
 def run_cli(*argv):
@@ -29,23 +58,62 @@ def run_cli(*argv):
 
 def call_tool(name, args):
     if name == "xhs_search":
-        return run_cli("search", args["keyword"], "-n", str(args.get("limit", 20)))
+        return run_cli("search", "-n", str(args.get("limit", 20)), "--", args["keyword"])
     if name == "xhs_read":
-        return run_cli("read", args["url"])
+        return run_cli("read", "--", args["url"])
     if name == "xhs_whoami":
         return run_cli("whoami")
-    return json.dumps({"ok": False, "msg": f"unknown tool {name}"})
+    if name == "xhs_profile":
+        return run_cli("profile")
+    if name == "xhs_messages":
+        target = [args["conversation_id"]] if "conversation_id" in args else []
+        return run_cli("messages", "-n", str(args.get("limit", 20)), "--", *target)
+    # Keep user text separate from options, even for a literal "--confirm" message.
+    options = ["--content=" + args["content"]]
+    if args.get("confirm") is True:
+        options.append("--confirm")
+    if name == "xhs_post":
+        images = args.get("images", [])
+        if not isinstance(images, list):
+            raise ValueError
+        return run_cli("post", "--title=" + args["title"], *options, *("--image=" + i for i in images))
+    if name == "xhs_reply_comment":
+        return run_cli("reply-comment", *options, "--", args["url"], args["comment_id"])
+    if name == "xhs_reply_message":
+        return run_cli("reply-message", *options, "--", args["conversation_id"])
+    raise ValueError
 
-def handle(req):
+def handle(req, *, stdio=False):
     method = req.get("method")
+    available = TOOLS if stdio else HTTP_TOOLS
     if method == "initialize":
         return {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}},
-                "serverInfo": {"name": "xhs-readonly", "version": VERSION}}
+                "serverInfo": {"name": "xhs-mcp", "version": VERSION}}
     if method == "tools/list":
-        return {"tools": TOOLS}
+        return {"tools": available}
     if method == "tools/call":
         p = req.get("params", {})
-        return {"content": [{"type": "text", "text": call_tool(p.get("name"), p.get("arguments", {}))}]}
+        try:
+            if not isinstance(p, dict) or req.get("id") is None:
+                raise ValueError
+            name = p.get("name")
+            schema = {t["name"]: t["inputSchema"] for t in available}[name]
+            args = p.get("arguments", {})
+            if not isinstance(args, dict) or type(args.get("confirm", False)) is not bool:
+                raise ValueError
+            if schema.get("additionalProperties") is False and args.keys() - schema["properties"].keys():
+                raise ValueError
+            text = call_tool(name, args)
+        except (TypeError, ValueError, KeyError, OSError, subprocess.TimeoutExpired):
+            text = json.dumps({"ok": False, "msg": "工具不可用、参数错误或执行超时，请核实后再操作。"},
+                              ensure_ascii=False)
+        result = {"content": [{"type": "text", "text": text}]}
+        try:
+            if json.loads(text).get("ok") is False:
+                result["isError"] = True
+        except (ValueError, AttributeError):
+            result["isError"] = True
+        return result
     if method == "ping":
         return {}
     return None
@@ -55,7 +123,7 @@ def serve_http(port):
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
         def do_GET(self):
-            body = json.dumps({"ok": True, "service": "xhs-mcp", "tools": [t["name"] for t in TOOLS]}).encode()
+            body = json.dumps({"ok": True, "service": "xhs-mcp", "tools": [t["name"] for t in HTTP_TOOLS]}).encode()
             self.send_response(200); self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
         def do_POST(self):
@@ -100,26 +168,15 @@ def main():
             req = json.loads(line)
         except Exception:
             continue
-        method, rid = req.get("method"), req.get("id")
-        if method == "initialize":
-            result = {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}},
-                      "serverInfo": {"name": "xhs-readonly", "version": VERSION}}
-        elif method == "tools/list":
-            result = {"tools": TOOLS}
-        elif method == "tools/call":
-            p = req.get("params", {})
-            text = call_tool(p.get("name"), p.get("arguments", {}))
-            result = {"content": [{"type": "text", "text": text}]}
-        elif method == "ping":
-            result = {}
-        else:
-            if rid is None:
-                continue
-            print(json.dumps({"jsonrpc": "2.0", "id": rid,
-                              "error": {"code": -32601, "message": f"unknown method {method}"}}), flush=True)
+        if not isinstance(req, dict) or req.get("id") is None:
             continue
-        if rid is not None:
-            print(json.dumps({"jsonrpc": "2.0", "id": rid, "result": result}), flush=True)
+        result = handle(req, stdio=True)
+        response = {"jsonrpc": "2.0", "id": req["id"]}
+        if result is None:
+            response["error"] = {"code": -32601, "message": "Method not found"}
+        else:
+            response["result"] = result
+        print(json.dumps(response, ensure_ascii=False), flush=True)
 
 if __name__ == "__main__":
     main()

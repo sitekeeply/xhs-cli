@@ -4,7 +4,7 @@ set -euo pipefail
 PREFIX="${PREFIX:-/usr/local/opt/xhs-cli}"
 SRC="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$PREFIX"
-cp "$SRC/xhs.py" "$SRC/mcp_server.py" "$SRC/requirements.txt" "$PREFIX/"
+cp "$SRC/xhs.py" "$SRC/xhs_actions.py" "$SRC/mcp_server.py" "$SRC/mcp_local_service.py" "$SRC/VERSION" "$SRC/requirements.txt" "$PREFIX/"
 [ -x "$PREFIX/.venv/bin/python" ] || python3 -m venv "$PREFIX/.venv"
 "$PREFIX/.venv/bin/pip" install -q -r "$PREFIX/requirements.txt"
 "$PREFIX/.venv/bin/playwright" install --only-shell chromium

@@ -1,5 +1,5 @@
 from pathlib import Path
-import argparse, os, shutil, subprocess, sys, tempfile
+import argparse, json, os, shutil, subprocess, sys, tempfile
 
 root=Path(__file__).resolve().parents[1]
 dist=root/'dist'
@@ -40,7 +40,9 @@ with tempfile.TemporaryDirectory(prefix='xhs-cli-build-') as work:
     subprocess.run([exe,'--version'],env=smoke_env,check=True,timeout=60)
     subprocess.run([exe,'self-test'],env=smoke_env,check=True,timeout=120)
     response=subprocess.check_output([stage/('xhs-mcp'+ext)],input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',env=smoke_env,text=True,timeout=60)
-    assert 'xhs_search' in response and 'xhs_read' in response
+    assert all(name in response for name in ('xhs_search','xhs_read','xhs_profile','xhs_messages','xhs_post','xhs_reply_comment','xhs_reply_message'))
+    preview=subprocess.check_output([exe,'post','--title','test','--content','offline'],env=smoke_env,text=True,timeout=60)
+    assert json.loads(preview)['status']=='preview'
     for name in ('README.md','README.zh-CN.md'):
         shutil.copy2(root/name,stage/name)
     output=dist/stage.name
@@ -68,5 +70,5 @@ with tempfile.TemporaryDirectory(prefix='xhs-cli-build-') as work:
         shutil.copytree(stage,pkg/'opt/xhs-cli',symlinks=True)
         bin=pkg/'usr/bin';bin.mkdir(parents=True)
         for name in entries:(bin/name).symlink_to('/opt/xhs-cli/'+name)
-        (pkg/'DEBIAN/control').write_text(f'Package: xhs-cli\nVersion: {ver}\nArchitecture: amd64\nDepends: libc6, libnss3, libatk1.0-0, libatk-bridge2.0-0, libx11-6, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxrandr2, libgbm1, libpango-1.0-0, libcairo2, libasound2\nMaintainer: sitekeeply\nDescription: Read-only Xiaohongshu CLI\n')
+        (pkg/'DEBIAN/control').write_text(f'Package: xhs-cli\nVersion: {ver}\nArchitecture: amd64\nDepends: libc6, libnss3, libatk1.0-0, libatk-bridge2.0-0, libx11-6, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxrandr2, libgbm1, libpango-1.0-0, libcairo2, libasound2\nMaintainer: sitekeeply\nDescription: Xiaohongshu CLI and MCP server\n')
         subprocess.run(['dpkg-deb','-Zgzip','-z3','--build','--root-owner-group',pkg,dist/f'xhs-cli_{ver}_amd64.deb'],check=True)

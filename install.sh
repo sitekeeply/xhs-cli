@@ -8,7 +8,7 @@ if [ "$(id -u)" -ne 0 ]; then echo "请用 root 运行: sudo bash install.sh"; e
 
 echo "==> 安装到 $PREFIX"
 mkdir -p "$PREFIX"
-cp "$SRC/xhs.py" "$SRC/mcp_server.py" "$SRC/requirements.txt" "$PREFIX/"
+cp "$SRC/xhs.py" "$SRC/xhs_actions.py" "$SRC/mcp_server.py" "$SRC/mcp_local_service.py" "$SRC/VERSION" "$SRC/requirements.txt" "$PREFIX/"
 
 if [ ! -x "$PREFIX/.venv/bin/python" ]; then
   python3 -m venv "$PREFIX/.venv" || { apt-get update -qq && apt-get install -y -qq python3-venv; python3 -m venv "$PREFIX/.venv"; }
