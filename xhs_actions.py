@@ -19,8 +19,9 @@ NOTE_PATH = re.compile(r"/(?:explore|search_result|discovery/item|user/profile/[
 CONVERSATION = '.xhs-im-conv-item[data-conv-kind="c2c"][data-conv-id]'
 CHAT = ".xhs-im-chat-window"
 NOTICE = ".reds-toast, .xhs-im-toast, [role=alert], [role=dialog], .d-message, .el-message"
-RISK = re.compile(r"安全限制|安全验证|访问验证|滑块验证|请完成验证|操作频繁|过于频繁|"
-                  r"访问频繁|网络存在风险|账号异常|账号被封|账号受限|禁止发布|暂时无法发送")
+RISK = re.compile(r"安全限制|安全验证|访问验证|滑块验证|请完成验证|过于频繁|"
+                  r"(?:操作|搜索|访问|请求)(?:太|过)?频繁|网络存在风险|账号安全提醒|"
+                  r"异常访问|账号异常|账号被封|账号受限|禁止发布|暂时无法发送")
 
 
 class ActionError(Exception):

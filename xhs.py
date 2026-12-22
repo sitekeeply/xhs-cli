@@ -206,10 +206,10 @@ async def cmd_login(args):
             except Exception:
                 pass
 
-async def _logged_in(ctx):
+async def _logged_in(ctx, url=actions.WEB + "/explore"):
     page = ctx.pages[0] if ctx.pages else await ctx.new_page()
     actions.watch_limits(page)
-    await actions.visit(page, actions.WEB + "/explore")
+    await actions.visit(page, url)
     for _ in range(32):
         await actions.check_page(page)
         if await _login_confirmed(page):
@@ -225,17 +225,24 @@ async def cmd_whoami(args):
         print(json.dumps({"logged_in": await _logged_in(ctx)}, ensure_ascii=False))
 
 async def cmd_search(args):
-    from playwright.async_api import async_playwright
     from urllib.parse import quote
+    if not args.keyword.strip() or args.limit < 1 or args.scroll < 0:
+        raise actions.ActionError("invalid_search", "关键词不能为空，条数须大于零，滚动次数不能为负。")
+    from playwright.async_api import async_playwright
+    url = f"{actions.WEB}/search_result?keyword={quote(args.keyword.strip(), safe='')}&source=web_search_result_notes"
     async with async_playwright() as pw, await context(pw) as ctx:
-        if not await _logged_in(ctx):
+        # Check the signed-in navigation on the results page itself.
+        if not await _logged_in(ctx, url):
             raise actions.ActionError("login_required", "请先运行 xhs-cli login 扫码登录。")
         page = ctx.pages[0] if ctx.pages else await ctx.new_page()
-        url = f"https://www.xiaohongshu.com/search_result?keyword={quote(args.keyword)}&source=web_search_result_notes"
-        await page.goto(url, wait_until="domcontentloaded")
         await page.wait_for_timeout(3500)
         await actions.check_page(page)
-        for _ in range(max(0, args.scroll)):
+        previous_count = 0
+        for _ in range(args.scroll):
+            count = await page.locator("section.note-item, div.note-item").count()
+            if count >= args.limit or count <= previous_count:
+                break
+            previous_count = count
             await page.mouse.wheel(0, 2400); await page.wait_for_timeout(1500)
             await actions.check_page(page)
         items = await page.evaluate("""() => {
@@ -385,7 +392,7 @@ def main():
     sub.add_parser("whoami", help="检查登录状态")
     s = sub.add_parser("search", help="关键词搜索笔记")
     s.add_argument("keyword"); s.add_argument("-n", "--limit", type=int, default=20)
-    s.add_argument("--scroll", type=int, default=2, help="滚动加载次数")
+    s.add_argument("--scroll", type=int, default=0, help="最多滚动加载次数，默认只读取首屏")
     r = sub.add_parser("read", help="查看笔记详情")
     r.add_argument("url")
     actions.add_commands(sub)

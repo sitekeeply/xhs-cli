@@ -12,14 +12,26 @@ if getattr(sys, "frozen", False):
 else:
     CLI_ARGS = [sys.executable, str((BASE / "xhs.py").resolve())]
 
+ACCESS_GUIDANCE = (
+    "仅在用户授权且平台允许的范围内操作。优先复用已有结果，不批量轮询或并发抓取。"
+    "若用户报告收到小红书警告，或工具返回 restricted、验证码、限流、账号或网络异常，"
+    "立即暂停所有小红书联网操作，不要用其他工具探测、重试或绕过限制。"
+    "请用户在官方客户端核实并按提示处理，待用户明确确认已解除限制且允许继续后再操作。"
+    "减少访问无法保证账号不会受限。"
+)
+
 HTTP_TOOLS = [
-    {"name": "xhs_search", "description": "按关键词搜索小红书笔记，返回标题/作者/点赞/链接（只读，需先用 xhs-cli login 登录）",
+    {"name": "xhs_search", "description": (
+        "在已登录的网页搜索笔记，返回标题、作者、点赞和链接。仅请求所需数量，默认不滚动加载。"
+        "有笔记链接时直接用 xhs_read。搜索会检查登录状态，无需先调用 xhs_whoami。"
+        "同一任务中复用结果，结果不足时不要自动重复搜索。" + ACCESS_GUIDANCE),
      "inputSchema": {"type": "object", "properties": {
-         "keyword": {"type": "string", "description": "用于搜索小红书笔记的关键词。"}, "limit": {"type": "integer", "default": 20, "description": "最多返回多少条笔记，默认 20 条。"}},
+         "keyword": {"type": "string", "description": "本次搜索的单个关键词或短语，避免拆成多次近似搜索。"},
+         "limit": {"type": "integer", "minimum": 1, "default": 20, "description": "最多返回的已加载笔记数，默认 20。可少于此数，缩小此值不会减少网页首屏请求。"}},
          "required": ["keyword"]}},
     {"name": "xhs_read", "description": "查看一篇小红书笔记的正文、图片、点赞收藏与评论，comment_items 含评论 ID（只读）",
      "inputSchema": {"type": "object", "properties": {"url": {"type": "string", "description": "单篇小红书笔记链接；优先使用搜索结果原链接并保留查询参数。"}}, "required": ["url"]}},
-    {"name": "xhs_whoami", "description": "检查现有小红书登录状态，不会发起登录",
+    {"name": "xhs_whoami", "description": "联网检查小红书登录状态，不发起登录。仅在用户需要查状态时调用，收到警告后不要用它探测限制是否解除。",
      "inputSchema": {"type": "object", "properties": {}}},
 ]
 
@@ -88,6 +100,7 @@ def handle(req, *, stdio=False):
     available = TOOLS if stdio else HTTP_TOOLS
     if method == "initialize":
         return {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}},
+                "instructions": ACCESS_GUIDANCE,
                 "serverInfo": {"name": "xhs-mcp", "version": VERSION}}
     if method == "tools/list":
         return {"tools": available}
