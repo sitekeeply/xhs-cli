@@ -384,6 +384,27 @@ async def _account(args, trace=None):
             trace.mark("close_browser")
     print(json.dumps({"ok": True, **result}, ensure_ascii=False, indent=1))
 
+async def check_publish_entry(_args):
+    """Independent entry-only diagnostic; cannot accept note content, images or confirmation."""
+    trace = actions.PostTrace()
+    trace.mark("browser_start")
+    try:
+        from playwright.async_api import async_playwright
+        async with async_playwright() as pw, await context(pw) as ctx:
+            page = ctx.pages[0] if ctx.pages else await ctx.new_page()
+            page.set_default_navigation_timeout(25000)
+            actions.watch_limits(page)
+            result = await actions.inspect_publish_entry(page, trace)
+    except actions.ActionError as exc:
+        exc.diagnostic = trace.report(exc)
+        raise
+    except Exception as exc:
+        error = actions.ActionError("unavailable", "未能检查发布页入口；未尝试发布。")
+        error.diagnostic = trace.report(exc)
+        raise error from exc
+    print(json.dumps({"ok": True, **result}, ensure_ascii=False))
+
+
 async def smoke_browser(_args):
     import tempfile
     from playwright.async_api import async_playwright
@@ -422,9 +443,10 @@ def main():
     for parser in sub.choices.values():
         parser.allow_abbrev = False
     sub.add_parser("self-test", help="Run an offline browser check with a temporary profile")
+    sub.add_parser("check-publish-page", help="仅检查创作平台上传图文入口；不上传、不输入正文、不提交")
     args = ap.parse_args()
     fn = {"login": cmd_login, "whoami": cmd_whoami, "search": cmd_search,
-          "read": cmd_read, "self-test": smoke_browser}.get(args.cmd, cmd_account)
+          "read": cmd_read, "self-test": smoke_browser, "check-publish-page": check_publish_entry}.get(args.cmd, cmd_account)
     try:
         result = asyncio.run(fn(args))
     except actions.ActionError as exc:

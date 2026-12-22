@@ -84,6 +84,8 @@ xhs-cli reply-message "会话ID" --content "周六可以。"
 
 同一浏览器配置下，两次提交至少间隔 30 秒，24 小时内拦截向同一目标重复提交相同内容的尝试。提交记录仅保留时间和摘要。这些是本地保护设置，不能保证账号免受限制。检测到验证提示、限流或账号限制会停止。收到 `unconfirmed` 或超时请先在官方客户端查结果，工具不会自动重发。
 
+在运行机器上可用 `xhs-cli check-publish-page` 检查创作平台图文入口（需要已有创作平台登录）。它只确认或切换可操作的「上传图文」页签并统计下一步入口，不输入笔记、不上传、不点击发布，也不表示平台已经接受投稿。两个标签都可操作时将停止，不会任取一个。
+
 ## Agent Skill 与 MCP
 
 先安装 CLI，再在 Codex 项目内运行 `gh skill install sitekeeply/xhs-cli skills/xhs-cli --agent codex --scope project`。要固定版本可加 `--pin <release-tag>`。详见 [SKILLS.md](SKILLS.md)。MCP 以 `xhs-mcp` 为 stdio 命令，无需常驻服务。

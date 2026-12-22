@@ -84,6 +84,8 @@ Publishing uses the account signed in to the creator platform. If prompted, run 
 
 The CLI enforces 30 seconds between submission attempts per browser profile and blocks identical attempts to the same target for 24 hours. Its local submission log stores timestamps and digests only. These safeguards cannot guarantee uninterrupted account access. Detected verification prompts, rate limits or account restrictions stop the operation. Check the official client after a timeout or `unconfirmed` result. The CLI never automatically resends.
 
+On the service host, `xhs-cli check-publish-page` checks the signed-in creator page. It may select the one actionable image tab, then reports which entry controls are present. It does not enter text, upload, or submit a post. Multiple actionable matches stop the check instead of choosing one arbitrarily.
+
 ## Agent skill and MCP
 
 Install the CLI first. In your Codex project run `gh skill install sitekeeply/xhs-cli skills/xhs-cli --agent codex --scope project`. To pin a version, add `--pin <release-tag>`. See [SKILLS.md](SKILLS.md). For MCP, configure `xhs-mcp` as a stdio command. It runs without a background service.
