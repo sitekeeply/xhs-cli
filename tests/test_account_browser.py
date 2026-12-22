@@ -161,6 +161,124 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["status"], "submitted")
         self.assertEqual(self.reserve.call_count, 2)
 
+    async def test_editor_paragraphs_blank_lines_topics_and_hard_breaks(self):
+        for kind in ("tiptap", "ql-editor"):
+            await self.page.set_content(
+                f'<div class="{kind}" contenteditable="true">'
+                '<p>第一行</p><p><br class="ProseMirror-trailingBreak"></p>'
+                '<p>第二段<br>换行<br><br class="ProseMirror-trailingBreak"></p>'
+                '<p><br></p><p>#标签一 <span class="suggestion">#标</span>签二</p></div>')
+            editor = self.page.locator("[contenteditable]")
+            exact = "第一行\n\n第二段\n换行\n\n\n#标签一 #标签二"
+            await actions.verify_text(editor, exact.replace("\n", "\r\n"))
+            self.assertNotEqual(await editor.inner_text(), exact)
+            for changed in (exact.replace("\n\n", "\n", 1), exact.replace("标签二", "标签三"),
+                            exact.replace("第一行", "第行"), exact.replace(" ", "")):
+                with self.assertRaises(actions.ActionError) as caught:
+                    await actions.verify_text(editor, changed)
+                self.assertEqual(caught.exception.code, "text_mismatch")
+            trace = actions.PostTrace()
+            trace.mark("fill_body")
+            self.assertEqual(trace.report(caught.exception)["reason"], "text_mismatch")
+            self.assertNotIn("标签", str(trace.report(caught.exception)))
+
+    async def test_cover_waits_for_label_and_replaces_own_prefill_only(self):
+        html = PUBLISH.replace(
+            '<div contenteditable="true"></div>',
+            """<div contenteditable="true"
+                oninput="setTimeout(()=>document.querySelector('.edit-text-button-text').classList.remove('disabled'),300)">
+                </div>""").replace(
+            """onclick="document.querySelector('aside').hidden=false">生成图片""",
+            """onclick="window.attempts++;if(!this.firstChild.classList.contains('disabled'))
+                document.querySelector('aside').hidden=false"><span class="edit-text-button-text disabled">生成图片</span>""")
+        html = html.replace('class="tiptap" contenteditable="true"></div>',
+                            'class="tiptap" contenteditable="true"><p>标题</p></div>')
+        html += """<script>window.attempts=0</script>"""
+        self.pages["/publish/publish"] = html
+        args = SimpleNamespace(title="标题", content="正文", images=[])
+        editor = self.page.locator(".tiptap")
+        self.assertEqual((await actions.publish(self.page, args, self.reserve))["status"], "submitted")
+        self.reserve.assert_called_once()
+        for files, draft in (([str(Path(__file__).resolve())], "标题"), ([], "另一篇草稿")):
+            self.pages["/publish/publish"] = html.replace("<p>标题</p>", f"<p>{draft}</p>")
+            args.images = files
+            with self.assertRaises(actions.ActionError) as caught:
+                await actions.publish(self.page, args, self.reserve)
+            self.assertEqual(caught.exception.code, "draft")
+            self.assertEqual(await editor.inner_text(), draft)
+            self.assertEqual(await self.page.evaluate("attempts"), 0 if files else 1)
+        self.reserve.assert_called_once()
+
+    async def test_closed_publish_controls_no_guessing(self):
+        fixture = """
+          <xhs-publish-btn is-publish="true" submit-text="发布" submit-disabled="false"
+            submit-loading="false" style="display:block;width:500px;padding:16px;border:26px solid"></xhs-publish-btn>
+          <script>
+            window.published=0;window.saved=0;
+            document.querySelector('xhs-publish-btn').attachShadow({mode:'closed'}).innerHTML =
+              '<button onclick="published++">发布</button><button onclick="saved++">暂存离开</button>';
+          </script>"""
+        cases = [
+            (fixture, None),
+            (fixture + '<button onclick="published++">发布</button>', "ambiguous_publish_button"),
+            (fixture.replace("暂存离开", "发布"), "ambiguous_publish_button"),
+            (fixture.replace('<button onclick="published++"', '<button disabled'), "publish_button_unavailable"),
+            (fixture + '<div style="position:fixed;inset:0"></div>', "publish_button_unavailable"),
+        ]
+        for html, expected in cases:
+            await self.page.set_content(html)
+            if expected:
+                with self.assertRaises(actions.ActionError) as caught:
+                    await actions._publish_click(self.page)
+                self.assertEqual(caught.exception.code, expected)
+            else:
+                click = await actions._publish_click(self.page)
+                self.assertEqual(await self.page.evaluate("[published,saved]"), [0, 0])
+                await click()
+            self.assertEqual(await self.page.evaluate("[published,saved]"), [int(not expected), 0])
+
+    async def test_topic_picker_dismissed_and_body_rechecked(self):
+        html = PUBLISH.replace("innerText==='正文'", "innerText==='正文 #话题'") + """
+            <script>
+              const body = document.querySelector('.tiptap');
+              document.querySelector('input[placeholder]').onclick = () => {
+                window.dismissed = true;
+                if (body.innerText.includes('#话题')) body.innerText = '正文 #变更';
+              };
+            </script>"""
+        self.pages["/publish/publish"] = html
+        args = SimpleNamespace(title="标题", content="正文 #话题", images=[])
+        trace = actions.PostTrace()
+        with self.assertRaises(actions.ActionError) as caught:
+            await actions.publish(self.page, args, self.reserve, trace)
+        self.assertTrue(await self.page.evaluate("dismissed"))
+        self.assertEqual(caught.exception.code, "text_mismatch")
+        self.assertEqual((trace.stage, trace.submission), ("verify_draft", "not_attempted"))
+        self.reserve.assert_not_called()
+
+    async def test_private_selection_and_recheck(self):
+        select = """
+          <button class="permission-card-select"
+             onclick="document.querySelector('.custom-option').hidden=false">公开可见</button>
+          <div class="custom-option" hidden>
+            <span onclick="document.querySelector('.permission-card-select').innerText=this.innerText;
+                  this.parentElement.hidden=true">仅自己可见</span>
+          </div>"""
+        self.pages["/publish/publish"] = PUBLISH.replace("</main>", select + "</main>")
+        args = SimpleNamespace(title="标题", content="正文", images=[], private=True)
+        self.assertEqual((await actions.publish(self.page, args, self.reserve))["status"], "submitted")
+        self.reserve.assert_called_once()
+
+        async def change_visibility(page):
+            await page.locator(".permission-card-select").evaluate("el=>el.innerText='公开可见'")
+            return Mock()
+
+        with patch.object(actions, "_publish_click", side_effect=change_visibility):
+            with self.assertRaises(actions.ActionError) as caught:
+                await actions.publish(self.page, args, self.reserve)
+        self.assertEqual(caught.exception.code, "visibility_mismatch")
+        self.reserve.assert_called_once()
+
     async def test_img_tab_replicas_and_preflight_no_effects(self):
         tabs = """
         <div class="header-tabs" style="position:fixed;left:-1900px"><div class="creator-tab active">上传图文</div></div>

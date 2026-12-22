@@ -31,6 +31,9 @@ class AccountTests(unittest.TestCase):
                     ["reply-message", "c2c:456"]):
             result = json.loads(self.run_cli(*cmd, "--content", "测试"))
             self.assertEqual(result["status"], "preview")
+        private = json.loads(self.run_cli("post", "--title", "标题", "--content", "正文", "--private"))
+        self.assertEqual(private["status"], "preview")
+        self.assertIs(private["private"], True)
         self.assertEqual(list(self.profile.iterdir()), [])
         self.run_cli("reply-message", "id", "--content", "测试", "--conf", status=2)
 
@@ -67,7 +70,10 @@ class AccountTests(unittest.TestCase):
         image = self.profile / "first.jpg"
         image.write_bytes(b"same image")
         action = {"action": "post", "title": "title", "content": "text", "images": [str(image)]}
-        actions.check_submission(self.profile, action, reserve=True)
+        actions.check_submission(self.profile, dict(action, private=True), reserve=True)
+        with self.assertRaises(actions.ActionError) as result:
+            actions.check_submission(self.profile, action)
+        self.assertEqual(result.exception.code, "duplicate")
         action["images"] = [str(image.rename(self.profile / "renamed.jpg"))]
         with self.assertRaises(actions.ActionError) as result:
             actions.check_submission(self.profile, action)

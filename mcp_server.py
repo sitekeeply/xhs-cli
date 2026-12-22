@@ -45,10 +45,15 @@ def account_tool(name, description, properties, required=()):
             "inputSchema": {"type": "object", "properties": properties,
                             "required": list(required), "additionalProperties": False}}
 
-HTTP_TOOLS.append(account_tool("xhs_post", "发布图文笔记，默认本地预览。", {
+MEDIA_GUIDANCE = ("HTTP 图片需预先放在服务账号的 ~/xhs-media/ 目录，"
+                  "设置 XHS_HTTP_MEDIA_DIR 时改用该目录。传相对文件名，如 cover.jpg。")
+
+HTTP_TOOLS.append(account_tool("xhs_post", "发布图文笔记，默认本地预览。" + MEDIA_GUIDANCE, {
         "title": {"type": "string", "description": "笔记标题。"}, "content": CONTENT,
         "images": {"type": "array", "items": {"type": "string"},
-                   "description": "按顺序指定运行 MCP 机器上的图片；HTTP 仅接受发布素材目录内的图片。省略时生成标题封面。"},
+                   "description": "按顺序指定服务主机上的 JPG、PNG 或 WebP。省略时生成标题封面。" + MEDIA_GUIDANCE},
+        "private": {"type": "boolean", "default": False,
+                    "description": "设为 true 时仅自己可见，无法确认则停止。省略时沿用页面可见范围。"},
         "confirm": CONFIRM}, ("title", "content")))
 
 TOOLS = HTTP_TOOLS + [
@@ -86,6 +91,8 @@ def call_tool(name, args):
     if args.get("confirm") is True:
         options.append("--confirm")
     if name == "xhs_post":
+        if args.get("private") is True:
+            options.append("--private")
         images = args.get("images", [])
         if not isinstance(images, list):
             raise ValueError
@@ -161,6 +168,8 @@ def handle(req, *, stdio=False):
             if schema.get("additionalProperties") is False and args.keys() - schema["properties"].keys():
                 raise ValueError
             if name == "xhs_post":
+                if type(args.get("private", False)) is not bool:
+                    raise ValueError
                 if not all(isinstance(args.get(key), str) and chr(0) not in args[key] for key in ("title", "content")):
                     raise ValueError
                 if not stdio:
@@ -180,7 +189,7 @@ def handle(req, *, stdio=False):
                 text = call_tool(name, args)
         except InvalidHttpImage:
             text = json.dumps({"ok": False, "code": "invalid_image",
-                               "msg": "请使用服务主机发布素材目录内的 JPG、PNG 或 WebP 图片。"}, ensure_ascii=False)
+                               "msg": "请使用已暂存的 JPG、PNG 或 WebP 图片。" + MEDIA_GUIDANCE}, ensure_ascii=False)
         except (TypeError, ValueError, KeyError, OSError, subprocess.TimeoutExpired):
             text = json.dumps({"ok": False, "msg": "工具不可用、参数错误或执行超时，请核实后再操作。"},
                               ensure_ascii=False)
