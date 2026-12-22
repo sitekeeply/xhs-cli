@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-小红书只读 CLI 和 MCP：扫码登录、按关键词搜索、阅读笔记，不发布、不点赞、不评论。浏览器登录态和 Cookie 仅在本机保管。
+小红书 CLI 和 MCP 支持扫码登录、搜索和阅读笔记、查看自己的资料、发布图文、回复评论、查询和回复一对一私聊。浏览器登录态和 Cookie 保存在本机。
 
 ## 安装
 
@@ -35,6 +35,8 @@ xhs-cli --help
 
 新的 `xhs-cli-binary` Cask安装的命令仍叫 `xhs-cli`。旧版 `xhs-cli` 公式及后台服务不受影响；新 Cask 和旧公式不能同时链接同名命令。
 
+手动安装 macOS 压缩包时，请保留完整目录。`xhs-cli` 和 `xhs-mcp` 需要同级的 `_xhs-cli`、`_xhs-mcp` 和 `chromium` 文件夹。
+
 ### Linux · Debian / Ubuntu (APT)
 
 以下是 x86-64；当前只提供 x86-64 DEB。
@@ -53,9 +55,38 @@ xhs-cli --help
 
 先用 `xhs-cli --help` 查看命令。`xhs-cli login` 扫码登录，`xhs-cli whoami` 查状态，`xhs-cli search "示例" -n 20` 搜索。Windows GUI 提供本地登录和只读操作。可用 `xhs-cli self-test` 在临时登录目录中打开本地测试页，检查自带 Chromium。
 
+### 个人资料、笔记和私聊
+
+```bash
+xhs-cli profile
+xhs-cli read "笔记完整链接"
+xhs-cli messages -n 10
+xhs-cli messages "会话ID" -n 20
+```
+
+`profile` 从“我”进入个人主页，返回昵称、小红书号、简介、关注、粉丝、获赞与收藏及已加载的笔记。用 `notes[].url` 读取笔记，保留链接的查询参数。`read` 保留原有的 `comments` 文本列表，新增 `comment_items`，可用其中 `replyable` 为真的评论 ID 回复。
+
+`messages` 列出网页已加载的一对一会话，使用 `conversations[].id` 查最近消息或回复。打开会话可能标为已读。没有网页“消息”入口、看不到目标会话或需要验证时，请使用官方客户端。命令不会展开群聊和陌生人收件箱。
+
+### 发帖与回复
+
+以下命令默认只在本机预览，不上传文件、不打开会话。核对目标、内容和图片后，在对应命令末尾加 `--confirm` 提交一次。
+
+```bash
+xhs-cli post --title "周末散步" --content "河边的晚霞" --image "./sunset.jpg"
+xhs-cli reply-comment "笔记完整链接" "评论ID" --content "谢谢你的建议！"
+xhs-cli reply-message "会话ID" --content "周六可以。"
+```
+
+发帖使用创作服务平台的登录账号。如果提示登录，请用 `xhs-cli login --creator` 扫码并确认账号。可重复指定 `--image`，支持本地 JPG、PNG、WebP。省略时调用网页“文字配图”制作标题封面，账号未开放该功能时请提供图片。确认后图片可能在最终提交前上传到平台。`submitted` 表示平台显示提交成功，审核状态以平台为准。
+
+同一浏览器配置下，两次提交至少间隔 30 秒，24 小时内拦截向同一目标重复提交相同内容的尝试。提交记录仅保留时间和摘要。这些是本地保护设置，不能保证账号免受限制。检测到验证提示、限流或账号限制会停止。收到 `unconfirmed` 或超时请先在官方客户端查结果，工具不会自动重发。
+
 ## Agent Skill 与 MCP
 
 先安装 CLI，再在 Codex 项目内运行 `gh skill install sitekeeply/xhs-cli skills/xhs-cli --agent codex --scope project`。要固定版本可加 `--pin <release-tag>`。详见 [SKILLS.md](SKILLS.md)。MCP 以 `xhs-mcp` 为 stdio 命令，无需常驻服务。
+
+本机 stdio 提供 `xhs_profile`、`xhs_messages`、`xhs_post`、`xhs_reply_comment`、`xhs_reply_message`。发帖与回复默认预览，只有布尔值 `confirm=true` 才会提交。两种 HTTP 服务均仅提供 `xhs_search`、`xhs_read`、`xhs_whoami`。
 
 ## 发布
 

@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 VERSION="$(cat VERSION)"
 DIST="dist"; rm -rf "$DIST"; mkdir -p "$DIST"
-FILES="xhs.py mcp_server.py requirements.txt README.md VERSION"
+FILES="xhs.py xhs_actions.py mcp_server.py mcp_local_service.py requirements.txt README.md VERSION"
 
 # --- Linux tar.gz ---
 STAGE="$DIST/xhs-cli-v$VERSION-linux"
@@ -34,7 +34,7 @@ Priority: optional
 Architecture: all
 Depends: python3 (>= 3.10), python3-venv
 Maintainer: sitekeeply
-Description: Read-only Xiaohongshu CLI + MCP server (search/view, QR login)
+Description: Xiaohongshu CLI and MCP server
 EOF
   cat > "$DEB/usr/local/bin/xhs-cli" <<'EOF'
 #!/usr/bin/env bash

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""xhs — 小红书只读 CLI：扫码登录、关键词搜索、查看笔记。无发布/互动功能。"""
+"""小红书 CLI：登录、阅读、个人资料、图文发布、评论和私聊。"""
 import argparse, asyncio, json, os, re, sys, time
 from pathlib import Path
 from urllib.parse import urlparse
+import xhs_actions as actions
 
 BASE = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).parent
 PROFILE = Path(os.environ.get("XHS_PROFILE", Path.home() / ".xhs-cli" / "profile"))  # 登录态，勿外传
@@ -39,8 +40,9 @@ async def context(pw, headless=True):
         if getattr(sys, "frozen", False):
             raise RuntimeError("Packaged Chromium is unavailable; reinstall the complete archive") from e
         import subprocess
-        print("首次运行，下载 Chromium…", flush=True)
-        subprocess.run([sys.executable, "-m", "playwright", "install", "--only-shell", "chromium"], check=False)
+        print("首次运行，下载 Chromium…", file=sys.stderr, flush=True)
+        subprocess.run([sys.executable, "-m", "playwright", "install", "--only-shell", "chromium"],
+                       stdout=sys.stderr, check=False)
         return await engine.launch_persistent_context(
             str(PROFILE), headless=headless, user_agent=UA,
             viewport={"width": 1280, "height": 900}, locale="zh-CN", **kw)
@@ -101,11 +103,15 @@ def _draw_grid(grid):
         lines.append(row + "\033[0m")
     print("\n".join(lines), flush=True)
 
-async def _login_confirmed(page):
-    # Require a rendered signed-in self link; a blank/error page is not success.
-    own_profile = page.locator('a[href*="/user/profile/"]').filter(
-        has_text=re.compile(r"^\s*我\s*$"))
-    return await own_profile.first.is_visible()
+def _self_link(page):
+    return page.locator('.channel-list a[href*="/user/profile/"]:visible, nav a[href*="/user/profile/"]:visible').filter(
+        has_text=re.compile(r"^\s*我\s*$")).first
+
+async def _login_confirmed(page, creator=False):
+    if creator:
+        return page.url.startswith(actions.CREATOR + "/publish/") and await page.locator(
+            ".creator-tab:visible").first.is_visible()
+    return await _self_link(page).is_visible()
 
 async def _visible_login_qr(page):
     for selector in (".qrcode-img", "img[class*=qrcode]", ".login-container canvas",
@@ -113,6 +119,11 @@ async def _visible_login_qr(page):
         el = page.locator(selector).first
         if await el.is_visible():
             return el
+    # The creator login toggle is itself a small image.
+    for image in await page.locator(".sso-login-wrapper img:visible").all():
+        box = await image.bounding_box()
+        if box and min(box["height"], box["width"]) >= 120:
+            return image
     return None
 
 async def cmd_login(args):
@@ -128,17 +139,22 @@ async def cmd_login(args):
             return 1
         try:
             page = ctx.pages[0] if ctx.pages else await ctx.new_page()
+            actions.watch_limits(page)
             try:
-                await page.goto("https://www.xiaohongshu.com/explore",
+                await page.goto(actions.PUBLISH if args.creator else actions.WEB + "/explore",
                                 wait_until="domcontentloaded", timeout=25000)
             except Exception:
                 print("无法加载小红书登录页，请检查网络后重试。", flush=True)
                 return 1
-            if await _login_confirmed(page):
+            await actions.check_page(page)
+            if await _login_confirmed(page, args.creator):
                 print("已是登录状态。", flush=True)
                 return 0
             try:
-                await page.get_by_text("登录", exact=True).first.click(timeout=5000)
+                if args.creator and not await _visible_login_qr(page):
+                    await page.locator(".sso-login-wrapper img:visible").first.click(timeout=5000)
+                elif not args.creator:
+                    await page.get_by_text("登录", exact=True).first.click(timeout=5000)
             except Exception:
                 pass
             print("登录页已打开，正在等待可用的二维码…", flush=True)
@@ -151,7 +167,8 @@ async def cmd_login(args):
                 if cancel_path and Path(cancel_path).exists():
                     print("已取消扫码登录。", flush=True)
                     return 0
-                if await _login_confirmed(page):
+                await actions.check_page(page)
+                if await _login_confirmed(page, args.creator):
                     print("登录成功，登录态已保存。", flush=True)
                     return 0
                 now = time.monotonic()
@@ -189,41 +206,45 @@ async def cmd_login(args):
             except Exception:
                 pass
 
-async def _page_logged_in(page):
-    # web_session cookie 游客也有，不能用它判断；看页面是否还有登录墙
-    try:
-        txt = await page.evaluate("() => document.body.innerText.slice(0, 800)")
-    except Exception:
-        return False
-    return "登录后" not in txt and "扫码" not in txt
-
-async def _logged_in(ctx):
+async def _logged_in(ctx, url=actions.WEB + "/explore"):
     page = ctx.pages[0] if ctx.pages else await ctx.new_page()
-    await page.goto("https://www.xiaohongshu.com/explore", wait_until="domcontentloaded")
-    await page.wait_for_timeout(3000)
-    return await _page_logged_in(page)
+    actions.watch_limits(page)
+    await actions.visit(page, url)
+    for _ in range(32):
+        await actions.check_page(page)
+        if await _login_confirmed(page):
+            return True
+        if await page.locator(".login-container:visible, .login-modal:visible").count():
+            break
+        await asyncio.sleep(0.25)
+    return False
 
 async def cmd_whoami(args):
     from playwright.async_api import async_playwright
-    async with async_playwright() as pw:
-        ctx = await context(pw)
+    async with async_playwright() as pw, await context(pw) as ctx:
         print(json.dumps({"logged_in": await _logged_in(ctx)}, ensure_ascii=False))
-        await ctx.close()
 
 async def cmd_search(args):
-    from playwright.async_api import async_playwright
     from urllib.parse import quote
-    async with async_playwright() as pw:
-        ctx = await context(pw)
-        if not await _logged_in(ctx):
-            print(json.dumps({"ok": False, "msg": "未登录，先运行 xhs login 扫码"}, ensure_ascii=False))
-            await ctx.close(); return
+    if not args.keyword.strip() or args.limit < 1 or args.scroll < 0:
+        raise actions.ActionError("invalid_search", "关键词不能为空，条数须大于零，滚动次数不能为负。")
+    from playwright.async_api import async_playwright
+    url = f"{actions.WEB}/search_result?keyword={quote(args.keyword.strip(), safe='')}&source=web_search_result_notes"
+    async with async_playwright() as pw, await context(pw) as ctx:
+        # Check the signed-in navigation on the results page itself.
+        if not await _logged_in(ctx, url):
+            raise actions.ActionError("login_required", "请先运行 xhs-cli login 扫码登录。")
         page = ctx.pages[0] if ctx.pages else await ctx.new_page()
-        url = f"https://www.xiaohongshu.com/search_result?keyword={quote(args.keyword)}&source=web_search_result_notes"
-        await page.goto(url, wait_until="domcontentloaded")
         await page.wait_for_timeout(3500)
-        for _ in range(max(0, args.scroll)):
+        await actions.check_page(page)
+        previous_count = 0
+        for _ in range(args.scroll):
+            count = await page.locator("section.note-item, div.note-item").count()
+            if count >= args.limit or count <= previous_count:
+                break
+            previous_count = count
             await page.mouse.wheel(0, 2400); await page.wait_for_timeout(1500)
+            await actions.check_page(page)
         items = await page.evaluate("""() => {
           const out = [];
           document.querySelectorAll('section.note-item, div.note-item').forEach(el => {
@@ -265,28 +286,34 @@ async def cmd_search(args):
         print(json.dumps({"ok": True, "keyword": args.keyword,
                           "count": len(uniq[:args.limit]), "notes": uniq[:args.limit]},
                          ensure_ascii=False, indent=1))
-        await ctx.close()
+
+def note_url(value):
+    # 只给笔记 id 也行：token 从 search 缓存里取；完整链接原样用
+    value = value.strip()
+    if value.startswith(("https://xhslink.com/", "http://xhslink.com/")):
+        return value.replace("http://", "https://", 1)
+    nid = actions.note_id(value)
+    if value.startswith("https://"):
+        return value
+    try:
+        token = json.loads((PROFILE.parent / "tokens.json").read_text()).get(nid)
+    except (OSError, ValueError, AttributeError):
+        token = None
+    url = f"{actions.WEB}/explore/{nid}"
+    if token:
+        url += f"?xsec_token={token}&xsec_source=pc_search"
+    return url
 
 async def cmd_read(args):
     from playwright.async_api import async_playwright
-    # 只给笔记 id 也行：token 从 search 缓存里取；完整链接原样用
-    if args.url.startswith("http"):
-        url = args.url
-    else:
-        nid = args.url.strip()
-        token = None
-        cache = PROFILE.parent / "tokens.json"
-        if cache.exists():
-            try: token = json.loads(cache.read_text()).get(nid)
-            except Exception: pass
-        url = f"https://www.xiaohongshu.com/explore/{nid}"
-        if token:
-            url += f"?xsec_token={token}&xsec_source=pc_search"
-    async with async_playwright() as pw:
-        ctx = await context(pw)
+    url = note_url(args.url)
+    async with async_playwright() as pw, await context(pw) as ctx:
         page = ctx.pages[0] if ctx.pages else await ctx.new_page()
+        actions.watch_limits(page)
         await page.goto(url, wait_until="domcontentloaded")
         await page.wait_for_timeout(3500)
+        await actions.check_page(page)
+        actions.note_id(page.url)
         data = await page.evaluate("""() => {
           const t = s => document.querySelector(s)?.innerText?.trim() || null;
           const imgs = [...document.querySelectorAll('.note-slider img, .media-container img')]
@@ -301,8 +328,38 @@ async def cmd_read(args):
                   comments_count: t('.chat-wrapper .count'),
                   images: imgs, comments};
         }""")
-        print(json.dumps({"ok": True, "url": url, **data}, ensure_ascii=False, indent=1))
-        await ctx.close()
+        data["comment_items"] = await actions.comment_items(page)
+        print(json.dumps({"ok": True, "url": page.url, **data}, ensure_ascii=False, indent=1))
+
+async def cmd_account(args):
+    action = actions.prepare(args)
+    if action:
+        if not args.confirm:
+            print(json.dumps({"ok": True, "status": "preview", **action}, ensure_ascii=False))
+            return
+        actions.check_submission(PROFILE, action)
+
+    def reserve():
+        actions.check_submission(PROFILE, action, reserve=True)
+
+    from playwright.async_api import async_playwright
+    async with async_playwright() as pw, await context(pw) as ctx:
+        page = ctx.pages[0] if ctx.pages else await ctx.new_page()
+        page.set_default_timeout(10000)
+        page.set_default_navigation_timeout(25000)
+        if args.cmd == "post":
+            actions.watch_limits(page)
+            result = await actions.publish(page, args, reserve)
+        else:
+            if not await _logged_in(ctx):
+                raise actions.ActionError("login_required", "请先运行 xhs-cli login 扫码登录。")
+            if args.cmd == "profile":
+                result = await actions.profile(page, await _self_link(page).get_attribute("href"))
+            elif args.cmd == "reply-comment":
+                result = await actions.reply_comment(page, args, note_url(args.url), reserve)
+            else:
+                result = await actions.messages(page, args, reserve)
+        print(json.dumps({"ok": True, **result}, ensure_ascii=False, indent=1))
 
 async def smoke_browser(_args):
     import tempfile
@@ -324,22 +381,39 @@ def main():
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    ap = argparse.ArgumentParser(prog="xhs", description="小红书只读 CLI（搜索/查看，无发布）")
+    ap = argparse.ArgumentParser(prog="xhs-cli", description="小红书 CLI（发布与回复默认只预览）",
+                                 allow_abbrev=False)
     version_file = Path(__file__).with_name("VERSION")
     ap.add_argument("--version", action="version", version="xhs-cli " + version_file.read_text(encoding="ascii").strip())
     sub = ap.add_subparsers(dest="cmd", required=True)
     login = sub.add_parser("login", help="扫码登录（二维码存 login-qr.png）")
     login.add_argument("--gui", action="store_true", help=argparse.SUPPRESS)
+    login.add_argument("--creator", action="store_true", help="登录创作服务平台，用于发帖")
     sub.add_parser("whoami", help="检查登录状态")
     s = sub.add_parser("search", help="关键词搜索笔记")
     s.add_argument("keyword"); s.add_argument("-n", "--limit", type=int, default=20)
-    s.add_argument("--scroll", type=int, default=2, help="滚动加载次数")
+    s.add_argument("--scroll", type=int, default=0, help="最多滚动加载次数，默认只读取首屏")
     r = sub.add_parser("read", help="查看笔记详情")
     r.add_argument("url")
+    actions.add_commands(sub)
+    for parser in sub.choices.values():
+        parser.allow_abbrev = False
     sub.add_parser("self-test", help="Run an offline browser check with a temporary profile")
     args = ap.parse_args()
-    fn = {"login": cmd_login, "whoami": cmd_whoami, "search": cmd_search, "read": cmd_read, "self-test": smoke_browser}[args.cmd]
-    result = asyncio.run(fn(args))
+    fn = {"login": cmd_login, "whoami": cmd_whoami, "search": cmd_search,
+          "read": cmd_read, "self-test": smoke_browser}.get(args.cmd, cmd_account)
+    try:
+        result = asyncio.run(fn(args))
+    except actions.ActionError as exc:
+        print(json.dumps({"ok": False, "code": exc.code, "msg": str(exc)}, ensure_ascii=False))
+        return 1
+    except Exception:
+        if fn != cmd_account:
+            raise
+        print(json.dumps({"ok": False, "code": "unavailable",
+                          "msg": "无法完成操作，请检查浏览器、登录状态和页面。提交结果请在官方客户端核实。"},
+                         ensure_ascii=False))
+        return 1
     return result if isinstance(result, int) else 0
 
 if __name__ == "__main__":

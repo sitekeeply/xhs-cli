@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-A read-only Xiaohongshu CLI and MCP server for QR-code sign-in, keyword search, and reading notes. It does not post, like, or comment. Keep the local browser profile and its cookies private.
+A Xiaohongshu CLI and MCP server for QR sign-in, search, reading and publishing notes, viewing your own profile, replying to comments, and managing one-to-one conversations. Keep the local browser profile and its cookies private.
 
 ## Installation
 
@@ -35,6 +35,8 @@ xhs-cli --help
 
 The new `xhs-cli-binary` cask still installs the `xhs-cli` command. It does not alter the legacy formula or its service. The cask and the old formula cannot both link the same commands.
 
+For manual macOS installs, keep the extracted folder intact. The executables use the adjacent `_xhs-cli`, `_xhs-mcp` and `chromium` directories.
+
 ### Linux · Debian / Ubuntu (APT)
 
 The commands below target x86-64. The DEB currently targets x86-64 only.
@@ -53,9 +55,38 @@ xhs-cli --help
 
 Start with `xhs-cli --help`. Use `xhs-cli login` to sign in, `xhs-cli whoami` to check status, and `xhs-cli search "example" -n 20` to search. The Windows GUI offers local sign-in and read-only controls. The optional `xhs-cli self-test` checks bundled Chromium using a temporary profile and a local page.
 
+### Profile, notes and direct messages
+
+```bash
+xhs-cli profile
+xhs-cli read "NOTE_URL"
+xhs-cli messages -n 10
+xhs-cli messages "CONVERSATION_ID" -n 20
+```
+
+`profile` opens your own page and returns your name, Xiaohongshu ID, bio, following, followers, likes and saves, and currently loaded notes. Pass a full `notes[].url` to `read`, including the query string. Alongside the original `comments` text list, `comment_items` includes IDs and a `replyable` flag.
+
+`messages` lists loaded one-to-one conversations. Use `conversations[].id` for history and replies. Opening a conversation may mark it as read. Group chats and the stranger inbox are excluded. If your account has no web inbox, the conversation is unavailable, or verification is required, use the official client.
+
+### Publishing and replying
+
+These commands preview locally by default, without uploading images or opening a conversation. Check the recipient, content and attachments, then append `--confirm` to the intended command to submit once.
+
+```bash
+xhs-cli post --title "Weekend walk" --content "Sunset by the river" --image "./sunset.jpg"
+xhs-cli reply-comment "NOTE_URL" "COMMENT_ID" --content "Thanks for the suggestion!"
+xhs-cli reply-message "CONVERSATION_ID" --content "Saturday works for me."
+```
+
+Publishing uses the account signed in to the creator platform. If prompted, run `xhs-cli login --creator` and check the account before scanning. Repeat `--image` for additional local JPG, PNG or WebP files. Omitting images uses the web editor’s 文字配图 feature to create a title card if available. Confirmed operations may upload images before final submission. A `submitted` result indicates a successful submission, with moderation pending as applicable.
+
+The CLI enforces 30 seconds between submission attempts per browser profile and blocks identical attempts to the same target for 24 hours. Its local submission log stores timestamps and digests only. These safeguards cannot guarantee uninterrupted account access. Detected verification prompts, rate limits or account restrictions stop the operation. Check the official client after a timeout or `unconfirmed` result. The CLI never automatically resends.
+
 ## Agent skill and MCP
 
-Install the CLI first. In your Codex project run `gh skill install sitekeeply/xhs-cli skills/xhs-cli --agent codex --scope project`. To pin a version, add `--pin <release-tag>`. See [SKILLS.md](SKILLS.md). For MCP, configure `xhs-mcp` as a stdio command; it does not require a background service.
+Install the CLI first. In your Codex project run `gh skill install sitekeeply/xhs-cli skills/xhs-cli --agent codex --scope project`. To pin a version, add `--pin <release-tag>`. See [SKILLS.md](SKILLS.md). For MCP, configure `xhs-mcp` as a stdio command. It runs without a background service.
+
+Local stdio includes `xhs_profile`, `xhs_messages`, `xhs_post`, `xhs_reply_comment` and `xhs_reply_message`. Publishing and replies preview by default and require the boolean `confirm=true` to submit. Both HTTP servers expose only `xhs_search`, `xhs_read` and `xhs_whoami`.
 
 ## Releases
 

@@ -13,6 +13,9 @@
     <DirectoryRef Id="INSTALLFOLDER">
       <Component Id="MainFiles" Guid="1a2b3c4d-5e6f-47a8-b9c0-d1e2f3a4b5c6">
         <File Id="xhs_py" Source="xhs.py" KeyPath="yes"/>
+        <File Id="actions_py" Source="xhs_actions.py"/>
+        <File Id="version_txt" Source="VERSION"/>
+        <File Id="mcp_service_py" Source="mcp_local_service.py"/>
         <File Id="mcp_py" Source="mcp_server.py"/>
         <File Id="gui_py" Source="xhs_gui.py"/>
         <File Id="req_txt" Source="requirements.txt"/>
